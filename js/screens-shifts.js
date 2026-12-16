@@ -386,12 +386,12 @@
       })
       .map(function (day) {
         var rows = byDay[day].map(function (c) {
+          var time = [c.start, c.end].filter(Boolean).join("–");
+          var details = [time, c.scene].filter(Boolean).join(" · ");
           return '<button class="person-row" data-concert="' + esc(c.id) + '">' +
-            (c.photo
-              ? '<img class="concert-thumb" src="' + esc(c.photo) + '" alt="">'
-              : '<span class="shift-time"><b>' + esc(c.start || "—") + "</b><small>" + esc(c.end || "") + "</small></span>") +
-            '<span class="person-main"><b>' + esc(c.artist || c.id) + "</b><small>" +
-            esc((c.start || "—") + "–" + (c.end || "")) + " · " + esc(c.scene || "scène non précisée") + "</small></span>" +
+            (c.photo ? '<img class="concert-thumb" src="' + esc(c.photo) + '" alt="">' : '') +
+            '<span class="person-main"><b>' + esc(c.artist || c.id) + '</b>' +
+            (details ? '<small>' + esc(details) + '</small>' : '') + '</span>' +
             '<span class="person-flags">' + (c.active === false ? "Inactif" : "") + "</span>" +
             "</button>";
         }).join("");
