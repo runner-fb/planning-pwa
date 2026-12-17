@@ -31,7 +31,7 @@ function apply(s,u,p,op,rows,at){
     const inverse=normalize(s,predecessor),published=normalize(s,original);
     // Conserve toutes les corrections indépendantes intervenues depuis la relève.
     applyDelta(next,published,inverse);
-  }else if(p.type==='handover'||p.type==='planReplacement'){
+  }else if(p.type==='handover'||p.type==='startDuty'||p.type==='planReplacement'){
     const start=Date.parse(p.at),sh=next.shifts.find(x=>x.id===p.shiftId);
     if(!sh)throw Error('Créneau publié introuvable.');
     const at=Math.max(start,RunnerHandover.period(sh)[0]);
@@ -45,6 +45,10 @@ function apply(s,u,p,op,rows,at){
     const template=retired||local[0]||{start:sh.start,end:sh.end};
     next.rotations=next.rotations.filter(r=>r!==retired && !local.includes(r));
     next.rotations.push({...template,id:'terrain-rotation-'+op,personId:p.incomingId,shiftId:sh.id,role,vehicleId:p.vehicleId||''});
+    const handback=p.fromShiftId===p.shiftId && rows.find(r=>r.personId===p.outgoingId && r.replacedBy===p.incomingId && r.presence==='Présent');
+    if(handback && retired?.personId===p.outgoingId && handback.role==='Chargeur'){
+      next.rotations.push({...retired,id:'terrain-retour-'+op,role:'Chargeur',vehicleId:''});
+    }
     if(retired && !next.rotations.some(r=>r.shiftId===sh.id && r.personId===retired.personId))next.assignments=next.assignments.filter(a=>a.shiftId!==sh.id||a.personId!==retired.personId);
     if(!next.assignments.some(a=>a.personId===p.incomingId&&a.shiftId===sh.id))next.assignments.push({id:'terrain-affectation-'+op,personId:p.incomingId,shiftId:sh.id});
   }else if(p.type==='post'){

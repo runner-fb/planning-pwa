@@ -74,3 +74,43 @@ test('Le départ laisse le véhicule à l’arrêt jusqu’à la prise de poste'
     assert.doesNotMatch(doc.querySelector('[data-car]').textContent,/arrêt/);
   }finally{dom.window.close();}
 });
+
+for(const incident of ['late','absent']){
+  test('Le déroulant propose le chargeur dès le signalement '+incident,()=>{
+    const {dom,doc}=board();
+    try{
+      const {data,w,ctx}=dom.fixture,H=w.RunnerHandover,s=data.shifts[1];
+      data.people.push({id:'c',firstName:'Lise'});
+      data.assignments.push({personId:'c',shiftId:s.id});
+      data.rotations.push({personId:'c',shiftId:s.id,role:'Chargeur',start:s.start,end:s.end});
+      const p={type:incident,shiftId:s.id,personId:'a2',at:new Date(ctx.now()).toISOString(),lateUntil:'2027-07-02T16:30:00Z',note:'Signalement'};
+      p.expected=H.expectations(data,p);
+      data.terrain.push(...H.prepare(data,{role:'referent'},p,'signal'));
+      w.ScreenHandover.mount(doc.querySelector('main'),data,ctx);
+      const car=doc.querySelector('[data-car]');
+      assert.match(car.textContent,incident==='late'?/Entrant en retard · 18:30/:/Entrant absent/);
+      assert.match(doc.querySelector('.rv-count').textContent,incident==='late'?/1 en retard/:/0 en retard/);
+      car.click();
+      const field=doc.querySelector('[name=incoming]');
+      assert.equal(field.querySelector('[value=c]').textContent,'Lise · Chargeur');
+      if(incident==='absent')assert.equal(doc.querySelector('[data-command=confirm]'),null);
+      field.value='c';field.dispatchEvent(new w.Event('change'));
+      assert.ok(doc.querySelector('[data-command=confirm]'));
+    }finally{dom.window.close();}
+  });
+}
+test('Sans chargeur, retard et arrêt restent visibles ensemble après le départ',()=>{
+  const {dom,doc}=board();
+  try{
+    const {data,w,ctx}=dom.fixture,H=w.RunnerHandover;
+    for(const p of [{type:'late',personId:'a2',shiftId:'s2',lateUntil:'2027-07-02T16:30Z',note:'Retard'},{type:'depart',personId:'a1',shiftId:'s1',vehicleId:'a',targetShiftId:'s2'}]){
+      p.at=new Date(ctx.now()).toISOString();p.expected=H.expectations(data,p);
+      data.terrain.push(...H.prepare(data,{role:'referent'},p,p.type));
+    }
+    w.ScreenHandover.mount(doc.querySelector('main'),data,ctx);
+    const car=doc.querySelector('[data-car]');assert.match(car.textContent,/Véhicule à l’arrêt → Lou/);
+    assert.match(car.textContent,/Entrant en retard · 18:30/);assert.equal(doc.querySelector('progress').value,0);
+    car.click();assert.match(doc.querySelector('dialog').textContent,/Aucun chargeur disponible/);
+    assert.match(doc.querySelector('[data-command=confirm]').textContent,/Confirmer son arrivée/);
+  }finally{dom.window.close();}
+});
