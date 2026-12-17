@@ -39,7 +39,7 @@
       var parts=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(c.closeAt));
       var v={};parts.forEach(x=>v[x.type]=x.value);date=v.day+'/'+v.month+'/'+v.year+' '+v.hour+':'+v.minute;
     }
-    return 'Bonjour '+(p.firstName||'{Prénom}')+',\nLe formulaire est ouvert jusqu’au '+date+'.\nTon code personnel déjà reçu reste valable.\nLe premier accès télécharge les données nécessaires au hors ligne.\nAndroid : menu du navigateur > Installer l’application.\niPhone : Safari > Partager > Sur l’écran d’accueil.\n\n'+(c.appUrl||'');
+    return 'Bonjour '+(p.firstName||'{Prénom}')+',\nLe formulaire est ouvert jusqu’au '+date+'.\nPour obtenir ton code, ouvre l’application et touche le lien sous Se connecter.\nLe premier accès télécharge les données nécessaires au hors ligne.\nAndroid : menu du navigateur > Installer l’application.\niPhone : Safari > Partager > Sur l’écran d’accueil.\n\n'+(c.appUrl||'');
   }
   function parseCSV(text){
     text=text.replace(/^\uFEFF/,'');

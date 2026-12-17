@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#174d43">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./assets/beauregard-2027.jpg" type="image/jpeg">
   <link rel="stylesheet" href="./base.css">
@@ -28,10 +30,12 @@
       <h1>Espace Runner</h1>
       <p class="muted">Connecte-toi pour retrouver ton espace.</p>
       <form id="loginForm">
-        <label for="accessCode">Code d’accès</label>
+        <label for="accessCode">Entre ton code</label>
         <input id="accessCode" name="accessCode" type="password" autocomplete="current-password" required>
-        <button class="button primary wide" type="submit">Entrer dans mon espace</button>
+        <label class="check"><input type="checkbox" id="rememberMe"> Se souvenir de moi pendant 30 jours</label>
+        <button class="button primary wide" type="submit">Se connecter</button>
       </form>
+      <button type="button" class="quiet-button" id="runnerForgot">Je n'ai pas de code ou je ne me souviens pas de mon code</button>
       <p id="loginError" class="form-error" role="alert"></p>
     </div>
     <section class="login-card vehicle-access"><h2>Contrôle véhicules</h2><p>Espace réservé aux contrôles véhicules. Entre le mot de passe sur la page suivante pour te connecter.</p><a class="button primary wide" href="https://runner-fb.github.io/beauregard-vehicules/?login=1">Accéder aux contrôles véhicules</a></section>
@@ -68,6 +72,8 @@
     <nav id="mobileNav" class="mobile-nav" aria-label="Navigation principale"></nav>
   </div>
 
+  <dialog id="runnerInstall" aria-labelledby="runnerWelcome" class="runner-sheet"><h2 id="runnerWelcome">Bienvenue chez Borgar !</h2><p>Installe l’application pour retrouver facilement ton planning, tes messages et toutes les informations du festival.</p><p id="runnerInstallGuide"></p><button hidden id="runnerInstallButton" class="button primary">Installer l’application</button><button id="runnerInstallSkip" class="button secondary">Continuer sans installer</button></dialog>
+  <dialog id="runnerRecovery" aria-labelledby="runnerRecoveryTitle" class="runner-sheet"><form><h2 id="runnerRecoveryTitle">Obtenir mon code de connexion</h2><label>Renseigne l'adresse e-mail utilisée lors de ton inscription en tant que bénévole sur le site du festival Beauregard.<input name="email" type="email" autocomplete="email" required maxlength="254"></label><p role="alert"></p><button type="submit" class="button primary">Recevoir mon code</button><button type="button" data-close class="button secondary">Annuler</button></form></dialog>
   <div id="modalRoot"></div>
 
   <script src="./config.js"></script>
@@ -81,6 +87,10 @@
   <script src="./js/terrain-state.js"></script>
   <script src="./js/handover.js"></script>
   <script src="./js/screens-handover.js"></script>
+  <script src="./js/runner-entry.js"></script>
+  <script src="./js/runner-planning.js"></script>
+  <script src="./js/runner-operational.js"></script>
+  <script src="./js/runner-planning-ui.js"></script>
   <script src="./app.js?v=20261028-admin9"></script>
 </body>
 </html>

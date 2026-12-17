@@ -53,6 +53,7 @@
     vehicles:[{title:"Logistique",items:[["Accueil","home"],["Véhicules","vehicles"]]}]
   };
   ['referent','benevole'].forEach(function(role){NAV_GROUPS[role].push({title:'Sur cet appareil',items:[['Synchronisation','syncstatus']]});});
+  ['benevole','referent'].forEach(role=>NAV_GROUPS[role][0].items.push(['Concerts','concerts'],['Messages','messages']));
   NAV_GROUPS.referent[1].items.push(['Terrain','terrain']);
   var NAV = Object.keys(NAV_GROUPS).reduce(function(out,role){
     out[role] = NAV_GROUPS[role].reduce(function(rows,g){return rows.concat(g.items);},[]);
@@ -112,15 +113,16 @@
   function hideBoot() { var b = $("#bootScreen"); if (b) b.classList.add("hidden"); }
   function showLogin() { var l = $("#loginScreen"); if (l) l.classList.remove("hidden"); }
 
+  function sessionStore(){return localStorage.getItem('runner_session_v3')?localStorage:sessionStorage;}
   function saveLocal() {
     if(state.testMode)return;
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 3, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
+      sessionStore().setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 4, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
     } catch (e) { throw new Error("Stockage local indisponible : les données ne sont pas garanties après fermeture."); }
   }
   function readLocal() {
     try {
-      var raw = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      var raw = JSON.parse(sessionStore().getItem(CACHE_KEY) || "null");
       return raw && raw.data ? raw : null;
     } catch (e) { return null; }
   }
@@ -204,17 +206,24 @@
   }
 
   function refreshPending() {
+    if(state.testMode)return Promise.resolve(0);
     if (!window.Queue) return Promise.resolve(0);
     return Queue.list().then(function(rows){state.retryablePending=rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.state==='pending';}).length;var pending=RunnerTerrain.pending(rows,(state.user||{}).id);localTerrain=pending.changes;reliefPending=rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.action==='runnerRelief';});state.pendingTerrainAcks=pending.acks;state.pendingReads=pending.publications;state.pendingMessageReads=pending.reads;fleetPending={};rows.filter(function(r){return r.authorId===(state.user||{}).id&&['pending','blocked','conflict'].includes(r.state);}).forEach(function(r){var p=r.payload||{};if(r.action==='incident'&&p.vehicleId)fleetPending[p.vehicleId]=Object.assign({},fleetPending[p.vehicleId],p.type==='Plein à faire'?{fuel:true}:{panne:true});if(r.action==='vehicleAvailability')fleetPending[p.vehicleId]=Object.assign({},fleetPending[p.vehicleId],{active:p.active});});rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.action==='read'&&r.state==='pending';}).forEach(function(r){var id=(r.payload||{}).messageId||'';state.pendingMessageReads[id]=true;if(id.indexOf('publication-')===0)state.pendingReads[id.slice(12)]=true;});return Queue.count();}).then(function (n) { state.pending = n; syncBadge(); return n; }).catch(function (e) {state.syncError='File locale inaccessible : '+e.message;syncBadge();throw e;});
   }
 
   function selfPersonId(){
+    if(state.testMode)return "demo-person-0";
     if((state.authRole||state.role)!=='admin')return (state.user||{}).id;
     var matches=((state.data||{}).people||[]).filter(function(p){return !p.deleted&&String(p.firstName).trim().toLowerCase()==='anthony'&&String(p.lastName).trim().toLowerCase()==='bodereau';});
     return matches.length===1?matches[0].id:(state.user||{}).id;
   }
   function viewData(){
-    var source=state.data||{},d=Object.assign({},source,{messages:(source.messages||[]).filter(function(m){return !isVehicleMessage(m)||state.role==='referent';})});if(state.authRole!=='admin'||state.role==='admin')return d;
+    var source=state.data||{},d=Object.assign({},source,{messages:(source.messages||[]).filter(function(m){return !isVehicleMessage(m)||state.role==='referent';})});if(state.role==='benevole'||state.role==='referent'){
+      const published=RunnerPlanning.latest(d),snap=published?.snapshot;
+      if(state.page==='form')d.shifts=d.config.formSlots||d.shifts;else d.shifts=snap?.shifts||[];
+      if(snap){d.assignments=snap.assignments||[];d.rotations=snap.rotations||[];}
+    }
+    if(state.authRole!=='admin'||state.role==='admin')return d;
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},id=selfPersonId();
     var out=Object.assign({},d,{assignments:snapshot.assignments||[],rotations:snapshot.rotations||[]});
     if(state.role==='benevole')out.messages=(d.messages||[]).filter(function(m){var t=m.targets||{};return t.all||t.volunteers||(t.people||[]).includes(id)||(out.assignments||[]).some(function(a){return a.personId===id&&(t.shifts||[]).includes(a.shiftId);})||(out.rotations||[]).some(function(r){return r.personId===id&&(t.roles||[]).includes(r.role);});});
@@ -223,7 +232,7 @@
   function identityHeader(){
     var admin=(state.authRole||state.role)==='admin',label=$('#userLabel'),host=$('#identityExtras');
     if(!host){host=document.createElement('div');host.id='identityExtras';label.parentElement.insertBefore(host,label.nextSibling);}
-    label.textContent=admin?'Anthony':(state.user||{}).name||'Mon espace';
+    label.textContent=state.testMode?'Camille Test':admin?'Anthony':(state.user||{}).name||'Mon espace';
     host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','A','Admin'],['referent','R','Référent'],['benevole','B','Bénévole'],['fleetadmin','V','Véhicules (admin)']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div><div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
     document.body.classList.toggle('runner-header',admin||['referent','benevole'].includes(state.role));
     host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;state.adminVehicleView=b.dataset.viewRole==='fleetadmin';state.role=state.adminVehicleView?'admin':b.dataset.viewRole;state.page=state.adminVehicleView?'vehicles':state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
@@ -328,6 +337,7 @@
     closeNavDrawer();
     if ((state.role !== "admin" && ["setup", "creneaux"].indexOf(key) >= 0) || (state.role === "benevole" && ["team", "terrain"].indexOf(key) >= 0)) { notice("Accès réservé à l’organisation.", "error"); return; }
     if(key!=='vehicles')state.adminVehicleView=false;
+    if(needsForm())key='form';
     state.page = key;
 
     if (key === "form" && navigator.onLine && !(state.data.forms || []).some(function(f){return f.personId === state.user.id;})) {
@@ -363,6 +373,8 @@
 
   var viewMemory={}, renderedView='';
   function render() {
+    if(!state.user||!state.data)return;
+    if(needsForm()&&state.page!=='form'){state.page='form';nav();setTitle();}
     var key=[state.testMode?'test':'real',state.role,state.page,state.personId||'',state.vehicleId||'',state.shiftMode,state.shiftId,state.concertMode,state.concertId,state.editFormPerson||''].join(':');
     if(renderedView){viewMemory[renderedView]={y:window.scrollY,open:Array.from(document.querySelectorAll('#pageContent details')).map(function(el){return el.open;})};}
     var memory=viewMemory[key];
@@ -396,16 +408,17 @@
   function renderPage() {
     var c = $("#pageContent");
     if (!c) return;
+    c.onclick=null;
     var d = viewData();
     var p = state.page;
     if (p === "syncstatus") return renderSyncStatus(c);
     if (p === "prepare") return renderPreparation(c,d);
     if (p === "dashboard") return renderAdminDashboard(c, d);
-    if (p === "home") {renderHome(c, d);return showPublicationPopup(d);}
+    if (p === "home") {renderHome(c, d);offerPush(c,d);return showActions(c,d);}
     if (p === "team") return renderTeam(c, d);
     if (p === "creneaux") return renderCreneaux(c, d);
     if (p === "concerts") return renderConcerts(c, d);
-    if (p === "myshifts") {renderMyShifts(c, d);return showPublicationPopup(d);}
+    if (p === "myshifts") {if(!RunnerPlanning.latest(d))return renderPlanning(c,d);return renderMyShifts(c,d);}
     if (p === "planning") return renderPlanning(c, d);
     if (p === "simulations") return renderSimulationPage(c,d);
     if (p === "forms") return renderFormsPage(c,d);
@@ -418,21 +431,6 @@
     c.innerHTML = empty("Module en préparation", "Cet écran sera branché à l'étape suivante.");
   }
 
-  function showPublicationPopup(d){
-    if(state.role==='admin'||state.role==='vehicles')return;
-    var pubs=activeRows(d,'publications');
-    var pending=pubs.filter(function(p){return p.mode!=='draft'&&(!p.affectedIds||p.affectedIds.indexOf((state.user||{}).id)>=0);}).filter(function(p){return !(d.reads||[]).some(function(r){return r.messageId==='publication-'+p.id&&r.personId===(state.user||{}).id;});});
-    var pub=pending.sort(function(a,b){return Number(a.number||0)-Number(b.number||0);})[0];
-    if(pub&&state.pendingReads&&state.pendingReads[pub.id])return;
-    if(!pub){var draft=pubs.filter(function(p){return p.mode==='draft';}).sort(function(a,b){return Number(b.number||0)-Number(a.number||0);})[0];if(draft){try{if(sessionStorage.getItem('bg-draft-seen-'+draft.id)!=='1')pub=draft;}catch(e){pub=draft;}}}
-    var root=$('#modalRoot');if(!pub||!root||root.querySelector('#pubAckModal'))return;
-    var isDraft=pub.mode==='draft',change=pub.changeType==='targeted'||pub.changeType==='general';
-    root.innerHTML='<div class="pub-ack-backdrop"><section class="pub-ack-panel" role="dialog" aria-modal="true" aria-labelledby="pubAckTitle"><h2 id="pubAckTitle">'+(isDraft?'Planning provisoire':change?'Ton planning a changé':'Ton planning est disponible !')+'</h2><p>'+(isDraft?'Voici une première version de ton planning. Elle peut encore changer.':change?'Une nouvelle version de ton planning a été publiée. Consulte les modifications.':'Le planning définitif de Beauregard vient d’être publié. Tu peux consulter tes jours, horaires et missions.')+'</p><label class="check"><input type="checkbox" id="pubAckCheck">J’ai pris connaissance '+(isDraft?'du caractère provisoire de mon planning.':change?'de la modification de mon planning.':'de la publication de mon planning.')+'</label><button type="button" class="button primary" id="pubAckConfirm" disabled>J’ai compris</button><p class="muted">Cette confirmation ne vaut pas acceptation de tes affectations.</p><button type="button" class="button secondary" id="pubLater">Consulter d’abord mon planning</button></section></div>';
-    $('#pubLater').onclick=function(){root.innerHTML='';go('planning');};
-    var checkbox=$('#pubAckCheck'),btn=$('#pubAckConfirm');checkbox.onchange=function(){btn.disabled=!checkbox.checked;};
-    btn.onclick=function(){if(isDraft){try{sessionStorage.setItem('bg-draft-seen-'+pub.id,'1');}catch(e){}root.innerHTML='';return;}submitTask(btn,function(){return terrainAction('read',{messageId:'publication-'+pub.id}).then(function(){state.pendingReads=state.pendingReads||{};state.pendingReads[pub.id]=true;root.innerHTML='';});});};
-  }
-  (function(){var style=document.createElement('style');style.textContent='.pub-ack-backdrop{position:fixed;inset:0;z-index:1000;background:#0009;display:grid;place-items:center;padding:18px}.pub-ack-panel{width:min(100%,470px);max-height:90vh;overflow:auto;border-radius:20px;background:var(--surface);color:var(--text);padding:24px;box-shadow:0 20px 70px #0005}.pub-ack-panel .button{width:100%;margin-top:18px}.pub-ack-panel .check{margin-top:18px}';document.head.appendChild(style);})();
   /* ---------- Équipe ---------- */
   function renderTeam(c, d) {
     var T = window.ScreenTeam;
@@ -1436,13 +1434,17 @@
   var localTerrain=[], reliefPending=[], reliefCleanup=null, reliefPaused=false, reliefPosts=false;
   function reliefView(d){
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},out=Object.assign({},d,{assignments:snapshot.assignments||d.assignments||[],rotations:snapshot.rotations||d.rotations||[],terrain:(d.terrain||[]).slice()});
-    reliefPending.filter(function(r){return r.state==='pending';}).forEach(function(r){try{out.terrain=out.terrain.concat(RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id).map(function(t){return Object.assign({},t,{pendingState:'pending'});}));}catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}});
+    (state.testMode?[]:reliefPending).filter(function(r){return r.state==='pending';}).forEach(function(r){try{out.terrain=out.terrain.concat(RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id).map(function(t){return Object.assign({},t,{pendingState:'pending'});}));}catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}});
     return out;
   }
   function saveRelief(payload){
     var d=reliefView(viewData()),op=Transport.requestId();payload.expected=RunnerHandover.expectations(d,payload);
     var rows=RunnerHandover.prepare(d,{id:(state.user||{}).id,role:state.role},payload,op);
-    if(state.testMode){state.data.terrain=(state.data.terrain||[]).concat(rows);saveLocal();return Promise.resolve();}
+    if(state.testMode){
+      const copy=JSON.parse(JSON.stringify(state.data));copy.terrain.push(...rows);
+      RunnerOperational.apply(copy,{id:selfPersonId()},payload,op,rows,new Date(appNow()).toISOString());state.data=copy;
+      return Promise.resolve();
+    }
     return Queue.enqueue({action:'runnerRelief',payload:payload,opId:op}).then(refreshPending).then(function(){notice('Relève enregistrée sur ce téléphone · envoi en attente.','info');if(navigator.onLine){clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1500);}});
   }
   window.addEventListener('runner-relief-sent',function(e){if(!state.user||!e.detail||e.detail.authorId!==state.user.id)return;var rows=e.detail.rows||[];state.data.terrain=(state.data.terrain||[]).filter(function(t){return !rows.some(function(r){return r.id===t.id;});}).concat(rows);saveLocal();});
@@ -1450,8 +1452,8 @@
     if(reliefPosts){renderPostChanges(c,d);var back=document.createElement('button');back.className='button secondary';back.textContent='‹ Relève en direct';back.onclick=function(){reliefPosts=false;render();};c.prepend(back);return;}
     if(!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
     var currentPair=RunnerHandover.boundary(d,appNow());if(currentPair)state.terrainShift=currentPair.to.id;
-    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{now:appNow,esc:esc,save:saveRelief,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},posts:function(){reliefPosts=true;render();}});
-    var failed=reliefPending.filter(function(r){return r.state!=='pending';});
+    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{now:appNow,esc:esc,save:saveRelief,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
+    var failed=(state.testMode?[]:reliefPending).filter(function(r){return r.state!=='pending';});
     if(failed.length){var box=document.createElement('article');box.className='card';box.innerHTML='<h2>Relèves à arbitrer</h2><p>Ces actions ne sont pas appliquées au serveur. Synchronise puis compare avant de les annuler et de saisir la bonne relève.</p>'+failed.map(function(r){return '<p>'+esc(r.at+' · '+(r.error||r.state))+'</p><button class="button secondary" data-discard-relief="'+esc(r.id)+'">Annuler cette action non envoyée</button>';}).join('');c.appendChild(box);box.querySelectorAll('[data-discard-relief]').forEach(function(b){b.onclick=function(){if(confirm('Annuler uniquement cette action locale rejetée ? Les données serveur restent inchangées.'))Queue.remove(b.dataset.discardRelief).then(refreshPending).then(render);};});}
   }
   function renderPostChanges(c,d){
@@ -1463,12 +1465,10 @@
     localTerrain=localTerrain.filter(function(t){return !activeRows(d,'terrain').some(function(x){return x.id===t.id;});});
     var history=RunnerTerrain.merge(activeRows(d,'terrain'),localTerrain).filter(function(t){return t.shiftId===sid;});
     var members=activeRows(d,'assignments').filter(function(a){return a.shiftId===sid;}).map(function(a){var p=(d.people||[]).find(function(p){return p.id===a.personId;});if(!p)return null;var changes=history.filter(function(t){return t.personId===p.id;}),change=changes[changes.length-1],rotations=activeRows(d,'rotations').filter(function(r){return r.personId===p.id&&r.shiftId===sid;}),rotation=rotations.find(function(r){return period(Object.assign({date:selected.date},r))[1]>now;})||rotations[0];return {p:p,role:change?change.role:rotation?rotation.role:'À affecter',change:change};}).filter(Boolean);
-    c.innerHTML=card('Changement de poste','<label>Créneau<select id="terrainShift">'+options(shifts,sid,function(s){return friendlyDay(s.date)+' · '+s.start+'–'+s.end;})+'</select></label><p>'+esc(period(selected)[0]<=now&&now<period(selected)[1]?'Changement de shift dans '+durationText(period(selected)[1]-now):selected.start+'–'+selected.end)+'</p><p class="muted">Glisse la poignée vers un poste, ou sélectionne une personne puis son poste. Le planning indique les personnes prévues, pas leur présence réelle. Une lecture confirmée ne vaut pas pointage.</p><label>Motif du changement<input id="shiftChangeNote" placeholder="Motif" required></label><div class="shift-board">'+['Conducteur','Chargeur','À affecter'].map(function(role){return '<section class="shift-column" data-drop-role="'+role+'"><h3>'+role+'</h3>'+members.filter(function(m){return m.role===role||role==='À affecter'&&!['Conducteur','Chargeur'].includes(m.role);}).map(function(m){var status=m.p.status==='Absent'||m.p.status==='Désisté'?'Absent':m.change?RunnerTerrain.label(m.change,state.pendingTerrainAcks):'Prévu';return '<button type="button" draggable="true" class="shift-person '+(status==='Absent'?'choice-bad':status==='À confirmer'?'choice-second':'choice-good')+'" data-drag-person="'+esc(m.p.id)+'"><span class="drag-handle" aria-label="Déplacer">⠿</span><span>'+esc(personLabel(m.p.id))+'<small>'+status+(m.p.driverOnly?' · Conducteur uniquement':'')+'</small></span></button>';}).join('')+(role==='À affecter'?'':'<button type="button" class="button secondary" data-move-role="'+role+'">Affecter ici</button>')+'</section>';}).join('')+'</div>')+card('Historique du shift',history.slice().reverse().map(function(t){return listRow(personLabel(t.personId),t.role+' · '+(t.presence?t.presence+' · ':'')+(t.note||''),RunnerTerrain.label(t,state.pendingTerrainAcks));}).join('')||'<p>Aucun changement.</p>');
-    var picked='',moving=false;
-    function move(id,role){if(moving||!id||!['Conducteur','Chargeur'].includes(role))return;var m=members.find(function(x){return x.p.id===id;});if(!m||m.role===role)return;if(role==='Chargeur'&&(m.p.driverOnly||m.p.noLoader)){notice('Conducteur uniquement : passage Chargeur interdit.','error');return;}var note=$('#shiftChangeNote');if(!note.value.trim()){note.reportValidity();return;}var row={id:Transport.requestId(),personId:id,shiftId:sid,role:role,note:note.value.trim(),status:'Modification',acknowledged:false,at:new Date(appNow()).toISOString()};moving=true;terrainSave('terrain',row).then(function(){render();}).catch(function(e){notice(e.message,'error');}).finally(function(){moving=false;});}
-    c.querySelectorAll('[data-drag-person]').forEach(function(el){el.onclick=function(){picked=el.dataset.dragPerson;c.querySelectorAll('.shift-person').forEach(function(x){x.classList.toggle('selected',x===el);});};el.ondragstart=function(e){picked=el.dataset.dragPerson;e.dataTransfer.setData('text/plain',picked);};var handle=el.querySelector('.drag-handle');handle.onpointerdown=function(e){if(e.pointerType==='mouse')return;e.preventDefault();picked=el.dataset.dragPerson;handle.setPointerCapture(e.pointerId);};handle.onpointermove=function(e){if(!handle.hasPointerCapture(e.pointerId))return;c.querySelectorAll('[data-drop-role]').forEach(function(x){var rect=x.getBoundingClientRect();x.classList.toggle('drag-over',e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom);});};handle.onpointerup=function(e){if(!handle.hasPointerCapture(e.pointerId))return;handle.releasePointerCapture(e.pointerId);var target=document.elementFromPoint(e.clientX,e.clientY),column=target&&target.closest('[data-drop-role]');c.querySelectorAll('.drag-over').forEach(function(x){x.classList.remove('drag-over');});if(column)move(picked,column.dataset.dropRole);};});
-    c.querySelectorAll('[data-drop-role]').forEach(function(el){el.ondragover=function(e){e.preventDefault();};el.ondrop=function(e){e.preventDefault();move(e.dataTransfer.getData('text/plain'),el.dataset.dropRole);};});
-    c.querySelectorAll('[data-move-role]').forEach(function(el){el.onclick=function(){if(!picked){notice('Sélectionne une personne.','info');return;}move(picked,el.dataset.moveRole);};});
+    c.innerHTML=card('Changement de poste','<label>Créneau<select id="terrainShift">'+options(shifts,sid,s=>friendlyDay(s.date)+' · '+s.start+'–'+s.end)+'</select></label><label>Bénévole<select id="movePerson">'+members.map(m=>'<option value="'+esc(m.p.id)+'">'+esc(personLabel(m.p.id)+' · '+m.role)+'</option>').join('')+'</select></label><label>Nouveau poste<select id="movePost"><option>Conducteur</option><option>Chargeur</option></select></label><label>Motif<input id="shiftChangeNote" required maxlength="1000"></label><button class="button primary" id="moveConfirm">Enregistrer le changement</button>')+'<details class="card"><summary>Historique du shift</summary>'+history.slice().reverse().map(t=>listRow(personLabel(t.personId),t.role+' · '+(t.note||''),RunnerTerrain.label(t,state.pendingTerrainAcks))).join('')+'</details>';
+    var moving=false;
+    function move(id,role){if(moving||!id||!['Conducteur','Chargeur'].includes(role))return;var m=members.find(function(x){return x.p.id===id;});if(!m||m.role===role){notice('Choisis un poste différent.','info');return;}if(role==='Chargeur'&&(m.p.driverOnly||m.p.noLoader)){notice('Conducteur uniquement : passage Chargeur interdit.','error');return;}var note=$('#shiftChangeNote');if(!note.value.trim()){note.reportValidity();return;}var row={id:Transport.requestId(),personId:id,shiftId:sid,role:role,note:note.value.trim(),status:'Modification',acknowledged:false,at:new Date(appNow()).toISOString()};moving=true;terrainSave('terrain',row).then(function(){render();}).catch(function(e){notice(e.message,'error');}).finally(function(){moving=false;});}
+    $('#moveConfirm').onclick=()=>move($('#movePerson').value,$('#movePost').value);
     $('#terrainShift').onchange=function(){state.terrainShift=this.value;render();};
   }
   function renderTerrainNotices(d){
@@ -1481,6 +1481,7 @@
       var pending=(state.pendingTerrainAcks||{})[t.id];
       return '<div class="terrain-notice-row"><strong>'+esc(can?personLabel(t.personId):sh?friendlyDay(sh.date)+' · '+sh.start+'–'+sh.end:t.shiftId)+'</strong><p>'+esc(t.role+' · '+(t.presence?t.presence+' · ':'')+(t.note||''))+'</p><span class="badge">'+esc(RunnerTerrain.label(t,state.pendingTerrainAcks))+'</span>'+(superseded?'<small>Remplacé par un changement plus récent</small>':!t.acknowledged&&!t.pendingState&&!pending?'<button type="button" class="button secondary" data-terrain-ack="'+esc(t.id)+'">'+(can?'Informé directement':'J’ai lu')+'</button>':'')+'</div>';
     }).join('');
+    if(can){const history=document.createElement('details');history.innerHTML='<summary>Historique des changements ('+rows.length+')</summary>';while(host.firstChild)history.appendChild(host.firstChild);host.appendChild(history);}
     $('#pageContent').appendChild(host);
     host.querySelectorAll('[data-terrain-ack]').forEach(function(b){b.onclick=function(){if(can&&!window.confirm('Confirmer que cette personne a été informée directement de ce changement ?'))return;submitTask(b,function(){return terrainAction('ack',{id:b.dataset.terrainAck}).then(function(){render();});});};});
   }
@@ -1532,9 +1533,16 @@
   function renderVolunteerForm(c,d) {
     var p=(d.people||[]).find(function(p){return p.id===(state.role==='admin'&&state.editFormPerson||selfPersonId());});
     if(!p){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
-    var old=(d.forms||[]).find(function(f){return f.personId===p.id;})||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
+    var old=(d.forms||[]).find(f=>currentForm(f,d,p.id))||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
     var labels=formQuestionLabels();
     c.innerHTML=(state.role==='admin'?uxButton('‹ Formulaire','forms'):'')+(!navigator.onLine?'<p class="notice">Ce formulaire se transmet en ligne avant le festival. Reconnecte-toi pour envoyer ta réponse.</p>':'')+'<form id="volunteerForm" class="form-grid"><h2 class="full">Mes disponibilités</h2>'+dates.map(function(date,i){var choice=(old.choices||[]).find(function(c){return c.date===date;})||{}, rows=slots.filter(function(s){return s.date===date;});return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend><label>'+esc(labels.first)+'<select name="first'+i+'">'+options(rows,choice.first,function(s){return s.name;})+'</select></label><label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(rows,choice.second,function(s){return s.name;})+'</select></label><label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'>'+esc(labels.work)+'</label></fieldset>';}).join('')+'<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+activeRows(d,'concerts').map(function(x){return '<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).indexOf(x.id)>=0?' checked':'')+'>'+esc([x.artist, x.date, x.start].filter(Boolean).join(' · '))+'</label>';}).join('')+'</fieldset><label class="full">'+esc(labels.note)+'<textarea name="note">'+esc(old.note||'')+'</textarea></label><label class="check full"><input type="checkbox" name="confirmOrange"'+(old.confirmOrange?' checked':'')+'>'+esc(labels.overlap)+'</label><button class="button primary">Envoyer ma réponse</button></form>';wireManagement();
+    const box=document.createElement('fieldset');box.className='full';box.innerHTML='<legend>Tu souhaites travailler avec un autre bénévole ?</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label><div class="runner-partners">'+activeRows(d,'people').filter(q=>q.id!==p.id&&!['Absent','Désisté'].includes(q.status)).map(q=>'<label class="check"><input type="checkbox" name="partner" value="'+esc(q.id)+'" '+((old.partners||[]).includes(q.id)?'checked':'')+'>'+esc([q.firstName,q.lastName].filter(Boolean).join(' '))+'</label>').join('')+'</div><label>Précisions facultatives<textarea name="partnerNote" maxlength="1000">'+esc(old.partnerNote||'')+'</textarea></label><p>Nous tiendrons compte de ton souhait dans la mesure du possible, sans garantie de travailler ensemble.</p>';
+    $('#volunteerForm button').before(box);box.querySelector('[data-partner-search]').oninput=e=>{const q=e.target.value.toLocaleLowerCase('fr');box.querySelectorAll('.check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(q);});};
+    if(state.role==='benevole'&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
+      const token=String(d.config.year)+'/'+p.id;
+      if(state.formStarted!==token){state.startingForm=true;Transport.mutate('formStart',{personId:p.id}).then(()=>{state.formStarted=token;}).catch(()=>{}).finally(()=>{state.startingForm=false;});}
+    }
+    if(state.role==='benevole'&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
   }
   function wireManagement() {
     function clicks(selector, fn) {Array.prototype.forEach.call(document.querySelectorAll(selector),function(b){b.onclick=function(){return fn(b);};});}
@@ -1595,7 +1603,7 @@
     var ts=$('#terrainShift');if(ts)ts.onchange=function(){state.terrainShift=ts.value;render();};
     var incident=$('#incidentForm');if(incident)incident.onsubmit=function(e){e.preventDefault();submitTask(incident.querySelector('button'),function(){return terrainAction('incident',{vehicleId:field(incident,'vehicleId'),type:field(incident,'type'),description:field(incident,'description')});});};
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
-    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(function(f){return f.personId===formPerson;})||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note'),confirmOrange:vf.elements.confirmOrange.checked});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(){notice('Réponse enregistrée.','success');});});};
+    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:field(vf,'partnerNote'),concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note'),confirmOrange:vf.elements.confirmOrange.checked});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(){if(state.role==='benevole'){state.data.config.formReceived=true;go(location.hash==='#validation'?'planning':location.hash==='#messages'?'messages':'home');}notice('Tes disponibilités ont bien été enregistrées. Nous te préviendrons dès que ton planning provisoire sera disponible !','success');});});};
   }
 
   function start() {
@@ -1608,6 +1616,9 @@
     if (ua) ua.textContent = String((state.user && state.user.name) || "B").trim().slice(0, 1).toUpperCase();
     if (state.role === "admin") state.page = "dashboard";
     else state.page = "home";
+    if(location.hash==='#messages')state.page='messages';
+    if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
+    if(needsForm())state.page='form';
     nav();
     setTitle();
     render();
@@ -1711,13 +1722,21 @@
   function wireTestControls(){
     var toggle=$('#testModeSwitch'),clock=$('#testClock');
     if(toggle)toggle.onchange=function(){var enabled=this.checked;if(!canLeave()){this.checked=!enabled;return;}if(writeBusy||busyCount||syncFlight){this.checked=!enabled;notice('Attends la fin de l’enregistrement ou de la synchronisation.','info');return;}
-      if(enabled){demoBackup={data:state.data,planDay:state.planDay,checks:state.planningChecks,checkKey:state.planningCheckKey};state.data=JSON.parse(JSON.stringify(state.data));state.testMode=true;state.testClock=Date.now();createDemoShifts();}
+      if(enabled){demoBackup={data:state.data,planDay:state.planDay,checks:state.planningChecks,checkKey:state.planningCheckKey};state.data=fictionalEdition(state.data);state.testMode=true;state.testClock=Date.now();state.testClock=Date.now();createDemoShifts();}
       else{state.data=demoBackup.data;state.planDay=demoBackup.planDay;state.planningChecks=demoBackup.checks;state.planningCheckKey=demoBackup.checkKey;state.testMode=false;demoBackup=null;}
       state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';viewMemory={};renderedView='';localTerrain=[];fleetPending={};markClean();setTitle();syncBadge();render();if(!enabled)syncNow();
     };
     if(clock)clock.onclick=function(){var parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(appNow())).replace(' ','T');
       adminModal('Horloge fictive','<p>Heure de Paris, uniquement dans cette version test.</p><label>Jour et heure<input id="demoDate" type="datetime-local" value="'+esc(parts)+'" required></label>','Appliquer',function(close){var value=$('#demoDate').value;if(!value)return;var day=value.slice(0,10),time=value.slice(11,16),h=Number(time.slice(0,2));var date=new Date(day+'T12:00:00Z');if(h<6)date.setUTCDate(date.getUTCDate()-1);state.testClock=period({date:date.toISOString().slice(0,10),start:time,end:time})[0];close();syncBadge();render();});
     };
+  }
+  function fictionalEdition(source){
+    const d={config:{year:source.config.year,vehiclesPlanned:3,formOpen:true,closeAt:new Date(Date.now()+86400000*90).toISOString(),name:'Édition fictive'},responseStats:{receivedIds:[],received:0},user:{id:'demo-person-0',role:'admin',name:'Camille Test'},version:1};
+    COLLECTIONS.forEach(k=>d[k]=[]);d.shifts=RunnerPlanning.snapshot(source).shifts;
+    const date=d.shifts[0]?.date;
+    if(date)d.concerts=[{id:'co-2027-test',date,artist:'Groupe fictif',start:'20:00',end:'20:45',active:true}];
+    d.people=Array.from({length:24},(_,i)=>({id:'demo-person-'+i,firstName:['Camille','Lou','Alex','Nora','Sam','Alix'][i%6],lastName:'Test '+(i+1),email:'test'+i+'@example.invalid',role:i===6?'referent':'benevole',active:true,status:'Actif',wednesday:true}));
+    return d;
   }
   function createDemoShifts(){
     var d=state.data,ps=activeRows(d,'people').filter(function(p){return p.status!=='Désisté'&&(p.role!=='referent'||p.id===selfPersonId());}),slots=activeRows(d,'shifts').slice().sort(function(a,b){return period(a)[0]-period(b)[0];});
@@ -1727,9 +1746,9 @@
     d.shifts=JSON.parse(JSON.stringify(slots));d.assignments=[];d.rotations=[];d.simulations=[];d.publications=[];d.terrain=[];d.incidents=[];d.messages=[];d.reads=[];d.deliveries=[];
     d.vehicles=Array.from({length:Math.max(1,Number(d.config.vehiclesPlanned)||1)},function(_,i){return {id:'demo-vehicle-'+i,letter:vehicleLetter(i),plate:'TEST '+vehicleLetter(i),make:'Véhicule fictif',model:'',gearbox:i%2?'Automatique':'Manuelle',active:true};});
     var days=Array.from(new Set(slots.map(function(s){return s.date;}))).sort(),vehicles=activeRows(d,'vehicles');
-    days.forEach(function(day,di){var daily=slots.filter(function(s){return s.date===day&&!s.brunch;});if(!daily.length)daily=slots.filter(function(s){return s.date===day;});daily.forEach(function(sh,i){ps.filter(function(p,n){return (n+di)%daily.length===i;}).forEach(function(p,n){var role=p.driverOnly||p.noLoader?'Conducteur':n%2?'Chargeur':'Conducteur',v=vehicles.length?vehicles[n%vehicles.length]:null;d.assignments.push({id:'demo-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id});d.rotations.push({id:'demo-r-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id,start:sh.start,end:sh.end,role:role,vehicleId:role==='Conducteur'&&v?v.id:''});});});});
+    days.forEach(function(day,di){var daily=slots.filter(function(s){return s.date===day&&!s.brunch;});if(!daily.length)daily=slots.filter(function(s){return s.date===day;});daily.forEach(function(sh,i){ps.filter(function(p,n){return (n+di)%daily.length===i;}).forEach(function(p,n){var role=p.driverOnly||p.noLoader?'Conducteur':n%2?'Chargeur':'Conducteur',v=vehicles.length?vehicles[n%vehicles.length]:null;d.assignments.push({id:'demo-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id});d.rotations.push({id:'demo-r-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id,start:sh.start,end:sh.end,role:role,vehicleId:role==='Conducteur'&&vehicles[Math.floor(n/2)]?vehicles[Math.floor(n/2)].id:''});});});});
     d.config=Object.assign({},d.config,{validated:true});
-    d.publications=[{id:'demo-publication',number:1,mode:'final',snapshot:JSON.parse(JSON.stringify({assignments:d.assignments,rotations:d.rotations}))}];
+    RunnerPlanning.publish(d,{id:'demo-person-0'},{baseId:'',mode:'draft'},'demo-publication',new Date().toISOString());
     state.testClock=period(slots[0])[0]+60000;state.planDay=days[0];state.terrainShift=slots[0].id;
   }
   function installDemoTransport(){
@@ -1741,12 +1760,15 @@
     if(!state.testMode||state.authRole!=='admin')throw Error('Mode test réservé à l’administrateur.');
     var d=state.data;p=p||{};var row;
     function put(k,value){value=Object.assign({},value,{id:value.id||'demo-'+Transport.requestId(),version:1});d[k]=(d[k]||[]).filter(function(x){return x.id!==value.id;}).concat([value]);return value;}
-    if(action==='save'){row=put(p.collection,p.row);}
+    if(action==='save'){
+      if(p.collection==='terrain')RunnerOperational.apply(d,{id:selfPersonId()},{...p.row,type:'post'},p.row.id,[],new Date(appNow()).toISOString());
+      row=put(p.collection,p.row);
+    }
     else if(action==='remove'){d[p.collection]=(d[p.collection]||[]).filter(function(x){return x.id!==p.id;});}
     else if(action==='config'){var aliases={annee:'year',nom_edition:'name',vehicules_prevus:'vehiclesPlanned',quota_min:'quotaMin',quota_max:'quotaMax',reserve_a:'reserveA',date_cloture:'closeAt',formulaire_ouvert:'formOpen',equipe_verifiee:'teamChecked',creneaux_verifies:'shiftsChecked',concerts_verifies:'concertsChecked'};Object.keys(p).forEach(function(k){d.config[aliases[k]||k]=p[k];});}
     else if(action==='formSettings'){Object.assign(d.config,{closeAt:p.closeAt,formOpen:p.formOpen,formQuestions:p.questions,formMailSubject:p.mailSubject,formMailBody:p.mailBody,formsChecked:false});}
     else if(action==='validateForms'){d.config.formsChecked=p.checked;}
-    else if(action==='formSubmit'||action==='adminFormSubmit'){row=put('forms',Object.assign({},p,{id:p.personId,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
+    else if(action==='formSubmit'||action==='adminFormSubmit'){row=put('forms',Object.assign({},p,{id:p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
     else if(action==='formStart'){row=put('forms',{id:p.personId,personId:p.personId,status:'En cours'});}
     else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:JSON.parse(JSON.stringify(d.assignments)),rotations:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
     else if(action==='useSimulation'){var sim=d.simulations.find(function(x){return x.id===p.id;});if(!sim)throw Error('Simulation absente.');d.assignments=simulationDraft(sim).map(function(x){return Object.assign({},x);});d.rotations=(sim.rotations||[]).slice();d.config.validated=false;}
@@ -1754,7 +1776,15 @@
     else if(action==='planningChecks'){return {checks:[{id:'demo-not-production',level:'info',message:'Version test : les contrôles métier de production ne sont pas exécutés.'}]};}
     else if(action==='validate'){d.config.validated=true;}
     else if(action==='reopen'){d.config.validated=false;}
-    else if(action==='publish'){row=put('publications',{id:'demo-pub-'+Transport.requestId(),number:(AdminUX.latest(d)||{number:0}).number+1,mode:p.mode||'final',snapshot:JSON.parse(JSON.stringify({assignments:d.assignments,rotations:d.rotations}))});}
+    else if(action==='publish'){row=RunnerPlanning.publish(d,{id:selfPersonId()},p,'demo-'+Transport.requestId(),new Date(appNow()).toISOString());}
+    else if(action==='runnerReview'){RunnerPlanning.respond(d,{id:selfPersonId()},p,new Date(appNow()).toISOString());}
+    else if(action==='runnerResolve'){const v=RunnerPlanning.latest(d).reviews[p.personId].days[p.date];v.handledAt=new Date(appNow()).toISOString();}
+    else if(action==='runnerRemind'){return {count:0};}
+    else if(action==='runnerEditDraft'){
+      const x=d.rotations.find(x=>x.id===p.id)||d.assignments.find(x=>x.id===p.id);
+      if(!x||x.personId!==p.personId&&d.assignments.some(a=>a.personId===p.personId&&a.shiftId===x.shiftId))throw Error('Affectation incompatible.');
+      const a=d.assignments.find(a=>a.personId===x.personId&&a.shiftId===x.shiftId);if(a)a.personId=p.personId;x.personId=p.personId;x.role=p.role;x.vehicleId=p.vehicleId||'';d.config.validated=false;
+    }
     else if(action==='read'){row=put('reads',{id:'demo-read-'+p.messageId,personId:selfPersonId(),messageId:p.messageId});}
     else if(action==='vehicleAvailability'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');var now=appNow(),hour=Number(new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));if(v.letter==='A'&&p.active&&hour>=19&&hour<22)throw Error('Véhicule A indisponible entre 19 h et 22 h');var sh=d.shifts.find(function(x){var t=period(x);return t[0]<=now&&now<t[1];}),r=sh&&d.rotations.find(function(x){var t=period(Object.assign({date:sh.date},x));return x.shiftId===sh.id&&x.vehicleId===v.id&&x.role==='Conducteur'&&t[0]<=now&&now<t[1];}),driver=r&&d.people.find(function(x){return x.id===r.personId;});if(!p.active&&driver&&(driver.driverOnly||driver.noLoader))throw Error('Conducteur uniquement : arbitrer son remplacement avant de désactiver le véhicule');if(driver&&v.active!==p.active)put('terrain',{personId:driver.id,shiftId:sh.id,role:p.active?'Conducteur':'Chargeur',status:'Modification',note:p.active?'Véhicule remis en service':'Véhicule hors service',acknowledged:false});v.active=p.active;}
     else if(action==='ack'){var t=d.terrain.find(function(x){return x.id===p.id;});if(!t)throw Error('Modification absente.');t.acknowledged=true;t.ackAt=new Date(appNow()).toISOString();t.ackBy=selfPersonId();t.direct=state.role!=='benevole';}
@@ -1807,16 +1837,73 @@
   }
   function addFormPreviews(c,d){
     var box=document.createElement('article');box.className='card';
-    var ps=AdminUX.people(d);box.innerHTML='<h2>1. Vérifier les questions et le mail</h2><label for="previewPerson">Voir l’exemple pour</label><select id="previewPerson">'+options(ps,'',function(p){return [p.firstName,p.lastName].join(' ');})+'</select><details><summary>Questions du formulaire</summary><div id="questionsPreview"></div></details><details><summary>Mail d’accompagnement</summary><p><b>Objet : Beauregard — formulaire ouvert</b></p><pre class="mail-preview" id="formMailPreview"></pre><p class="muted">Modèle du script Code.gs sauvegardé le 13 octobre 2026. Le déploiement actif n’a pas pu être comparé. Le bouton d’envoi utilise le mail du serveur ; cet aperçu ne le modifie pas.</p><p>Le code personnel doit avoir été transmis séparément : ce mail ne contient pas de nouveau code.</p></details>';
+    var ps=AdminUX.people(d);box.innerHTML='<h2>1. Vérifier les questions et le mail</h2><label for="previewPerson">Voir l’exemple pour</label><select id="previewPerson">'+options(ps,'',function(p){return [p.firstName,p.lastName].join(' ');})+'</select><details><summary>Questions du formulaire</summary><div id="questionsPreview"></div></details><details><summary>Mail d’accompagnement</summary><p><b>Objet : Beauregard — formulaire ouvert</b></p><pre class="mail-preview" id="formMailPreview"></pre><p class="muted">Le message définitif utilise les paramètres de l’édition.</p><p>Chaque bénévole peut obtenir son code depuis la page de connexion.</p></details>';
     c.prepend(box);function update(){var p=ps.find(function(p){return p.id===$('#previewPerson').value;})||{firstName:'{Prénom}'};$('#questionsPreview').innerHTML=questionsPreview(d,p);$('#formMailPreview').textContent=AdminUX.formMail(d.config||{},p);}$('#previewPerson').onchange=update;update();
   }
+  function currentForm(f,d,id){return !f.deleted && f.personId===id && (!f.edition||String(f.edition)===String(d.config.year));}
+  function needsForm(){
+    if(state.role!=='benevole'||!state.data)return false;
+    const d=state.data,id=selfPersonId(),f=(d.forms||[]).find(x=>currentForm(x,d,id));
+    return !(d.config.formReceived || (d.responseStats?.receivedIds||[]).includes(id) || f?.submittedAt);
+  }
+  function offerPush(c,d){
+    if(state.testMode||!['referent','benevole'].includes(state.role)||!d.config.pushKey||!('serviceWorker' in navigator)||!window.PushManager||!window.Notification||Notification.permission==='denied')return;
+    const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Recevoir les notifications sur ce téléphone';c.append(b);
+    const key='runner-push-'+selfPersonId();if(sessionStorage.getItem(key)===Transport.session()?.expires){b.remove();return;}
+    b.onclick=async()=>{b.disabled=true;try{
+      if(await Notification.requestPermission()!=='granted'){b.remove();return;}
+      const reg=await navigator.serviceWorker.ready;
+      const raw=atob(d.config.pushKey.replace(/-/g,'+').replace(/_/g,'/'));
+      const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,c=>c.charCodeAt(0))});
+      await Transport.mutate('runnerSubscribe',{subscription:sub.toJSON()});
+      sessionStorage.setItem(key,Transport.session().expires);b.remove();
+    }catch(error){notice('Les notifications n’ont pas pu être activées. Tu peux réessayer.','error');b.disabled=false;}};
+  }
+  function showActions(c,d){
+    const pub=RunnerPlanning.latest(d),r=pub?.reviews?.[selfPersonId()],rows=[];
+    if(needsForm())rows.push(['Compléter ton formulaire de disponibilités','form','Prioritaire',d.config.closeAt]);
+    if(r&&!r.sentAt)rows.push([Object.values(r.days).some(x=>x.changed)?'Confirmer une modification de ton planning':'Valider ton planning '+(pub.mode==='draft'?'provisoire':'définitif'),'review',pub.urgent?'Urgent':'À faire',pub.deadline]);
+    (d.messages||[]).filter(m=>!m.deleted && (m.requiresAck||m.ackRequired||m.priority==='Important'||m.priority==='Urgent')&&!m.publicationId && !(d.reads||[]).some(a=>a.messageId===m.id && a.personId===selfPersonId())).forEach(m=>rows.push([m.title,'messages',m.priority||'Important',m.to]));
+    if(!rows.length)return;
+    const box=document.createElement('section');box.className='card';box.innerHTML='<h2>Tes actions à effectuer</h2>'+rows.map(([label,where,priority,limit])=>'<p><button class="button secondary" data-action-link="'+esc(where)+'">'+esc(label)+'</button> '+esc(priority)+(limit?' · '+esc(new Date(limit).toLocaleDateString('fr-FR')):'')+'</p>').join('');
+    c.prepend(box);box.onclick=e=>{const b=e.target.closest('[data-action-link]');if(!b)return;const dest=b.dataset.actionLink;if(dest==='review')state.reviewPage='review';go(dest==='review'?'planning':dest);};
+  }
+  function runnerDialog(title,body,confirm,fn){
+    adminModal(title,'<form id="runnerDialogForm">'+body+'</form>',confirm,(close,b)=>{
+      const f=$('#runnerDialogForm');if(!f.reportValidity())return;
+      submitTask(b,()=>Promise.resolve(fn(f)).then(close));
+    });
+    $('#runnerDialogForm').onsubmit=e=>{e.preventDefault();$('#uxConfirm').click();};
+  }
   function publicationReview(mode){
-    if(!canLeave())return;
-    var d=state.data,delta=AdminUX.diff(d),pub=AdminUX.latest(d),ps=AdminUX.people(d);
-    var rows=function(list){return list.length?'<ul>'+list.map(function(a){return '<li>'+esc(personLabel(a.personId)+' — '+a.shiftId)+'</li>';}).join('')+'</ul>':'<p>Aucune.</p>';};
-    adminModal(pub?'Vérifier la nouvelle publication':'Vérifier la première publication','<p>Version prévue : <b>'+((pub?Number(pub.number):0)+1)+'</b>. Les affectations et rotations du planning de travail seront publiées.</p><h3>Affectations ajoutées</h3>'+rows(delta.added)+'<h3>Affectations retirées</h3>'+rows(delta.removed)+'<p>Les rotations et postes du planning de travail sont également inclus.</p><h3>Destinataires</h3><p>Une publication peut notifier toute l’équipe. Les personnes ci-dessous sont les bénévoles actifs ; la portée définitive reste contrôlée par le serveur.</p><ul>'+ps.map(function(p){return '<li>'+esc(personLabel(p.id)+' — '+(p.email||'Adresse email manquante'))+'</li>';}).join('')+'</ul><label>Message de publication<textarea id="publicationMessage" rows="4">'+esc(d.config.emailMessage||'Bonjour {Prénom}, ton planning est disponible.')+'</textarea></label>'+(pub?'<label>Motif de la correction<textarea id="publicationReason" rows="2" required></textarea></label>':'')+(state.testMode?'<p>Version test : aucun email et aucune publication réelle.</p>':'<p>Les emails seront pris en charge après la publication. Vérifie ensuite leur état dans le suivi.</p>'),'Publier et notifier',function(close,b){var message=$('#publicationMessage').value,reason=pub?$('#publicationReason').value.trim():'';if(pub&&!reason){$('#publicationReason').reportValidity();return;}submitTask(b,function(){return onlineAction('publish',{mode:mode||'final',message:message,reason:reason,changeType:pub?'correction':'initial'}).then(function(){close();notice('Publication enregistrée. Consulte le suivi des envois.','success');});});});
+    const pub=RunnerPlanning.latest(state.data),stage=mode==='draft'?'provisoire':'définitif';
+    runnerDialog('Publier le planning '+stage,'<p>Les bénévoles concernés recevront leur demande de validation.</p><label>Date limite de réponse<input name="deadline" type="datetime-local"></label><label>Relance automatique avant la limite<select name="hours"><option value="0">Désactivée</option><option value="24">24 heures avant</option><option value="48">48 heures avant</option></select></label><label>Motif de la modification<textarea name="reason" maxlength="1000"></textarea></label>',
+      'Publier le planning '+stage,f=>onlineAction('publish',{mode,baseId:pub?.id||'',draftRevision:state.data.config.draftRevision||state.data.config.runnerDraft?.revision,deadline:f.deadline.value?new Date(f.deadline.value).toISOString():'',reminderHours:Number(f.hours.value),reason:f.reason.value}));
   }
   function renderPlanning(c,d){
+    if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
+    RunnerPlanningUI.mount(c,d,{esc,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'mine',filter:state.reviewFilter,
+      setFilter:f=>state.reviewFilter=f,setPage:p=>state.reviewPage=p,day:friendlyDay,dialog:runnerDialog,
+      openOnce:(id,fn)=>{if(state.openingReview===id)return;state.openingReview=id;fn().catch(e=>notice(e.message,'error')).finally(()=>{state.openingReview='';});},
+      management:host=>{
+        const pub=RunnerPlanning.latest(d),box=document.createElement('section');box.className='card';
+        const work=state.role==='admin',stage=!pub?'En préparation':d.config.validated?d.config.phase||'Planning publié':'En cours de correction';
+        box.innerHTML='<h3>Gestion du planning</h3><p>'+esc(stage)+'</p>'+(work?'<button class="button secondary" data-work>Ouvrir le planning de travail</button>':'')+'<button class="button secondary" data-draft>Modifier une affectation en brouillon</button>'+
+          ((!pub||pub.mode==='draft')?'<button class="button secondary" data-publish="draft">Publier le planning provisoire</button>':'')+'<button class="button primary" data-publish="final">Publier le planning définitif</button>';host.append(box);
+        if(work)box.querySelector('[data-work]').onclick=()=>{state.reviewPage='work';render();};
+        box.querySelector('[data-draft]').onclick=()=>editDraft(d);
+        box.querySelectorAll('[data-publish]').forEach(b=>b.onclick=()=>publicationReview(b.dataset.publish));
+      }});
+  }
+  function editDraft(d){
+    const choose=(state.testMode||state.role==='admin')?state.data:d.config.runnerDraft||{}, assignments=choose.assignments||[],rotations=choose.rotations||[];
+    const rows=rotations.concat(assignments.filter(a=>!rotations.some(r=>r.personId===a.personId&&r.shiftId===a.shiftId)));
+    if(!rows.length){notice('Prépare les premières affectations dans le planning de travail.','info');return;}
+    runnerDialog('Modifier une affectation en brouillon','<label>Affectation<select name="row" required>'+options(rows,'',x=>[x.shiftId,personLabel(x.personId),x.role,x.start,x.end].filter(Boolean).join(' · '))+'</select></label><label>Bénévole<select name="person" required>'+options(activeRows(d,'people'),'',x=>personLabel(x.id))+'</select></label><label>Poste<select name="role"><option>Conducteur</option><option>Chargeur</option><option>Référent</option><option>À affecter</option></select></label><label>Véhicule<select name="vehicle"><option value="">Sans véhicule</option>'+options(activeRows(d,'vehicles'),'',v=>v.letter||v.plate||v.id)+'</select></label>','Enregistrer le brouillon',f=>onlineAction('runnerEditDraft',{id:f.row.value,personId:f.person.value,role:f.elements.role.value,vehicleId:f.vehicle.value,base:choose.revision||d.config.draftRevision}));
+    const f=$('#runnerDialogForm');f.row.onchange=()=>{const x=rows.find(x=>x.id===f.row.value);f.person.value=x.personId;f.elements.role.value=x.role||'À affecter';f.vehicle.value=x.vehicleId||'';};f.row.onchange();
+
+  }
+  function renderWorkingPlanning(c,d){
     if(['benevole','referent'].includes(state.role)&&!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
     var admin=state.role==='admin',cfg=d.config||{},pub=AdminUX.latest(d),valid=!!cfg.validated,same=!!(pub&&AdminUX.signature(pub.snapshot||{})===AdminUX.signature(d));
     var checks=checksCurrent()?state.planningChecks:null,accepted=cfg.checksAccepted||[],blocking=checks&&checks.some(function(x){return x.level==='red'||x.level==='orange'&&!accepted.some(function(a){return a.id===x.id;});});
@@ -1884,14 +1971,13 @@
       var err = $("#loginError");
       err.textContent = "Connexion…";
       if (BOOT && BOOT.start) BOOT.start();
-      Transport.login($("#accessCode").value, ($("#operatorName") || {}).value || "")
+      Transport.login($("#accessCode").value, ($("#operatorName") || {}).value || "", $("#rememberMe").checked)
         .then(function (out) {
           if (!out || !out.user) throw new Error("Réponse de connexion incomplète.");
           state.user = out.user;
           state.authRole = out.user.role || "benevole";state.role=state.authRole;
           err.textContent = "";
-          var cached=readLocal();
-          if(cached&&cached.data&&cached.data.user&&cached.data.user.id===state.user.id){state.data=cached.data;if(state.authRole==='admin'&&['admin','referent','benevole'].includes(cached.role))state.role=cached.role;state.version=cached.uiVersion===3?cached.version:0;state.lastSyncAt=cached.lastSyncAt||0;bootDone();start();refreshPending().then(function(){if(navigator.onLine)syncNow();}).catch(function(){});return null;}else{state.data=null;state.version=0;}
+          $("#accessCode").value="";state.version=0;state.data=null;
           return Transport.sync(state.version,state.authRole||state.role);
         })
         .then(function (bundle) {
@@ -1912,16 +1998,24 @@
     });
   }
 
-  window.logout = function () {
-    if(!canLeave())return;
-    if(state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
+  window.addEventListener('runner-session-ended',()=>endSession(true));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden && state.user){if(!Transport.token())endSession(true);else if(!state.testMode)syncNow();}});
+  setInterval(()=>{if(state.user&&!Transport.token())endSession(true);},15000);
+  window.logout=()=>endSession(false);
+  function endSession(forced) {
+    if(!forced&&!canLeave())return;
+    if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
     clearTimeout(syncTimer);
+    clearTimeout(notice.t);
+    $('#noticeText').textContent='';
+    $('#appNotice').classList.add('hidden');
     state.testMode=false;demoBackup=null;state.adminVehicleView=false;
-    try { Transport.logout().catch(function () {}); } catch (e) {}
-    state.user = null; state.data = null; state.personId = "";
+    try { if(!forced)Transport.logout().catch(function () {}); } catch (e) {}
+    document.querySelectorAll('dialog[open]').forEach(x=>x.close());$('#modalRoot').replaceChildren();$('#pageContent').replaceChildren();$('#rememberMe').checked=false;state.reviewPage='';state.openingReview='';state.pending=0;reliefPending=[];markClean();
+    state.user = null; state.data = null;state.version=0;state.authRole='';state.role=''; state.personId = "";
     state.shiftMode = ""; state.shiftId = ""; state.concertMode = ""; state.concertId = "";
-    state.open = "";state.planDay="";
-    try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+    state.open = "";state.planDay="";state.formStarted='';
+    try { localStorage.removeItem(CACHE_KEY);sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
     Transport.setToken("");
     state.syncError = "";
     var s = $("#appShell"); if (s) s.classList.add("hidden");
@@ -1958,7 +2052,7 @@
       return Transport.sync(state.version,state.authRole||state.role);
     }).then(function(bundle){return Queue.list().then(function(rows){return {bundle:bundle,rows:rows};});}).then(function(packet){
       var bundle=packet.bundle;
-      if(!state.user||state.user.id!==userId)return;
+      if(!state.user||state.user.id!==userId||state.testMode)return;
       var previous={data:state.data,version:state.version,at:state.lastSyncAt};
       state.data=mergeBundle(bundle);
       packet.rows.filter(function(r){return r.authorId===userId&&(r.state==='pending'||r.state==='blocked');}).forEach(function(r){
@@ -1973,7 +2067,7 @@
       return refreshPending();
     }).then(function(){
       state.syncing=false;syncFlight=null;syncBadge();
-      if(!unsaved&&!document.querySelector('#pageContent form, .acc-body .form-grid'))render();
+      if(state.user&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&!document.querySelector('#pageContent form, .acc-body .form-grid'))render();
       if(state.retryablePending&&navigator.onLine)syncTimer=setTimeout(syncNow,retryDelay);
     },function(e){state.syncing=false;syncFlight=null;state.syncError=String(e.message||e);syncBadge();});
     return syncFlight;
@@ -1994,6 +2088,7 @@
     return terrainAction('save',{collection:collection,row:Object.assign({},old||{},row),baseVersion:old?old.version:0,baseRow:old||null});
   }
   function renderSyncStatus(c){
+    if(state.testMode){c.innerHTML=card('Synchronisation','<p>Les données fictives restent sur cet écran de test.</p>');return;}
     c.innerHTML='<button type="button" class="button secondary" id="closeSyncDetails">‹ Fermer les détails</button>'+card('Version sur ce téléphone','<p>'+esc($('#mobileConnectionText').textContent)+'</p><p>Les horaires sont calculés avec l’horloge du téléphone. Après le premier téléchargement, seuls les changements sont demandés.</p><p id="offlineAvailability">Vérification des fichiers déjà présents…</p><button class="button primary" id="syncChanges">Synchroniser les changements</button>')+card('Actions à envoyer','<div id="pendingActions">Lecture du stockage local…</div><button class="button secondary" id="retryPending">Réessayer les actions bloquées</button>');
     $('#closeSyncDetails').onclick=function(){go(state.syncReturn||(state.role==='admin'?'dashboard':'home'));};
     $('#syncChanges').onclick=syncNow;
@@ -2006,6 +2101,7 @@
 
   function refreshClock(){if(state.user&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
   setInterval(refreshClock,30000);
+  setInterval(()=>{if(state.user&&!state.testMode&&!document.hidden&&navigator.onLine&&!state.syncing&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&Date.now()-state.lastSyncAt>25000)syncNow();},30000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshClock();});
   var sn = $("#syncNow");
   if (sn) sn.onclick = function () { syncNow(); };
@@ -2015,24 +2111,12 @@
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(function () {});
 
   try {
-    if (window.Transport && Transport.token()) {
-      var local = readLocal();
-      if (local) {
-        state.data = local.data;
-        state.authRole=local.authRole||(local.data.user||{}).role||local.role;state.role=local.role;
-        state.version = local.uiVersion===3?local.version:0;state.lastSyncAt=local.lastSyncAt||0;
-        state.user = { id: (local.data.user || {}).id, name: (local.data.user || {}).name, role: state.authRole };
-        bootSkip();
-        start();
-        refreshPending().then(function(){if(navigator.onLine)syncNow();}).catch(function(){});
-      } else {
-        bootSkip();
-        showLogin();
-      }
-    } else {
-      bootSkip();
-      showLogin();
-    }
+    const local=readLocal(),token=Transport.token();
+    if(token && navigator.onLine){
+      Transport.sync(0,'').then(bundle=>{if(Transport.token()!==token)return;state.data=mergeBundle(bundle);state.version=bundle.version;state.user=bundle.user;state.authRole=state.role=bundle.user.role;state.lastSyncAt=Date.now();saveLocal();bootDone();start();refreshPending().then(flushQueue);}).catch(e=>bootFail(e.message));
+    }else if(token && local?.uiVersion===4){
+      state.data=local.data;state.version=local.version;state.user=local.data.user;state.authRole=state.role=state.user.role;state.lastSyncAt=local.lastSyncAt;bootSkip();start();
+    }else{bootSkip();showLogin();}
   } catch (e) {
     bootFail(String(e.message || e));
   }

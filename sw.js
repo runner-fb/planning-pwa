@@ -3,7 +3,7 @@
  * jamais mise en cache. Le HTML est rafraîchi par le réseau et conservé
  * uniquement pour permettre un redémarrage hors ligne.
  */
-const SHELL = 'beauregard-v2-shell-29-concerts';
+const SHELL = 'beauregard-v2-shell-31-releve';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -26,8 +26,9 @@ const SHELL_FILES = [
   './js/admin-ux.js?v=20261014-terrain',
   './assets/beauregard-2027.jpg',
 
+  './js/runner-entry.js','./js/runner-operational.js', './js/runner-planning.js', './js/runner-planning-ui.js',
   './manifest.json',
-  './icon.svg'
+  './icon-192.png','./icon-512.png','./icon-512-maskable.png','./icon.svg'
 ];
 
 self.addEventListener('install', (e) => {
@@ -90,4 +91,15 @@ self.addEventListener('fetch', (e) => {
       return Response.error();
     }
   }));
+});
+
+self.addEventListener('push',event=>{
+  if(!event.data)return;
+  const data=event.data.json(),destination=data.destination==='messages'?'messages':'validation';
+  event.waitUntil(self.registration.showNotification(data.title||'Borgar',{icon:'./icon-192.png',tag:data.id,data:{destination},body:'Ouvre ton espace pour consulter les détails.'}));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const url=new URL('./',self.registration.scope);url.hash=event.notification.data?.destination==='messages'?'messages':'validation';
+  event.waitUntil(clients.openWindow(url.href));
 });

@@ -1,37 +1,126 @@
-/* Écran de relève tactile. Aucun HTML5 drag/drop : Pointer Events sur la poignée. */
 (function(root){
- 'use strict';
- function mount(host,d,ctx){
-  var H=root.RunnerHandover,now=ctx.now(),pair=H.boundary(d,now),drag=null,frame=0,picked=null;
-  var esc=ctx.esc,name=function(id){var p=(d.people||[]).find(function(x){return x.id===id;});return p?[p.firstName,p.lastName].filter(Boolean).join(' '):id;};
-  function clean(){if(frame)cancelAnimationFrame(frame);frame=0;drag=null;document.querySelectorAll('.relief-over,.relief-dragging').forEach(function(el){el.classList.remove('relief-over','relief-dragging');});}
-  if(!pair){host.innerHTML='<article class="card"><h2>Relève en direct</h2><p>Aucune relève en cours. Cet écran s’active 30 minutes avant le début d’un créneau, pendant le festival.</p><button type="button" class="button secondary" id="reliefPosts">Changements de poste</button></article>';host.querySelector('#reliefPosts').onclick=ctx.posts;return clean;}
-  var from=pair.from,to=pair.to,begin=H.period(to)[0],elapsed=Math.floor((now-begin)/60000);
-  function tile(id,side){var sid=side==='out'?from.id:to.id,st=H.state(d,id,sid,now),colour=H.colour(st,H.period(side==='out'?from:to)[0],now),done=(d.terrain||[]).some(function(t){return !t.deleted&&t.action==='handover'&&t.personId===id&&t.shiftId===sid;});
-   return '<article class="relief-person relief-'+colour.kind+'" data-relief-person="'+esc(id)+'" data-side="'+side+'"><strong>'+esc(name(id))+'</strong><span>'+esc(st.role)+'</span><span class="relief-status">'+esc(colour.label)+(st.pending?' · envoi en attente':'')+'</span>'+(st.vehicleId?'<small>Véhicule '+esc(((d.vehicles||[]).find(function(v){return v.id===st.vehicleId;})||{}).letter||st.vehicleId)+'</small>':'')+(done?'<b>Relève enregistrée</b>':side==='out'?'<button type="button" class="relief-handle" aria-label="Déplacer '+esc(name(id))+' vers un arrivant">⠿ <span>Glisser vers l’arrivant</span></button>':'<button type="button" class="relief-target" data-incoming="'+esc(id)+'">Choisir cet arrivant</button>')+'<button type="button" class="quiet-button" data-presence="'+esc(id)+'" data-shift="'+esc(sid)+'">Présence / départ</button></article>';
+  'use strict';
+  function mount(host,d,ctx){
+    const H=root.RunnerHandover, now=ctx.now(), pair=H.boundary(d,now), e=ctx.esc;
+    let dialog,focusFrom;
+    const people=new Map((d.people||[]).map(p=>[p.id,p]));
+    const name=id=>{const p=people.get(id);return p?[p.firstName,p.lastName].filter(Boolean).join(' '):(id||'À affecter');};
+    const button=(text,action,primary=false)=>'<button type="button" class="button '+(primary?'primary':'secondary')+'" data-command="'+action+'">'+e(text)+'</button>';
+    function close(){if(dialog){dialog.close();dialog.remove();dialog=null;ctx.resume();if(focusFrom&&focusFrom.isConnected)focusFrom.focus();}}
+    function open(title,body,actions){
+      if(!dialog){focusFrom=document.activeElement;dialog=document.createElement('dialog');dialog.className='runner-sheet';document.body.append(dialog);ctx.pause();dialog.addEventListener('cancel',ev=>{ev.preventDefault();close();});}
+      dialog.innerHTML='<h2 id="reliefTitle">'+e(title)+'</h2>'+body+'<p role="alert"></p>'+button('Fermer','close');dialog.setAttribute('aria-labelledby','reliefTitle');
+      dialog.onclick=async ev=>{const b=ev.target.closest('button[data-command]');if(!b||b.disabled)return;
+        if(b.dataset.command==='close'){close();return;}
+        const fn=actions[b.dataset.command];if(!fn)return;
+        b.disabled=true;try{await fn(b);}catch(err){if(dialog)dialog.querySelector('[role=alert]').textContent=err.message;}finally{b.disabled=false;}
+      };
+      if(!dialog.open)dialog.showModal();
+    }
+    function finish(payload){return Promise.resolve().then(()=>ctx.save({...payload,at:new Date(ctx.now()).toISOString()})).then(()=>{close();ctx.refresh();});}
+    if(!pair){host.innerHTML='<article class="card"><h2>Relève en direct</h2><p>La prochaine relève s’ouvre 30 minutes avant le début du créneau.</p>'+button('Changements de poste','posts')+'</article>';host.querySelector('button').onclick=ctx.posts;return close;}
+    const {from,to}=pair, boundary=H.period(to)[0],events=H.effective(d.terrain),vehicles=(d.vehicles||[]).filter(v=>!v.deleted);
+    const members=sh=>sh?H.members(d,sh.id).map(id=>({id,st:H.state(d,id,sh.id,sh===from?boundary-1:boundary)})):[];
+    const outs=members(from),ins=members(to);
+    function record(v){const drivers=(rows)=>rows.filter(p=>p.st.role==='Conducteur' && p.st.vehicleId===v.id);
+      const out=drivers(outs),inc=drivers(ins);
+      const taken=events.filter(t=>!t.replacedBy && t.shiftId===to.id && t.vehicleId===v.id && ['startDuty','handover'].includes(t.action) && t.presence==='Présent').at(-1);
+      const holder=taken && H.state(d,taken.personId,to.id,now);
+      const done=holder && holder.presence==='Présent' && holder.vehicleId===v.id?taken:null;
+      const departure=events.filter(t=>t.action==='depart' && t.vehicleId===v.id && (t.shiftId===from?.id || t.shiftId===to.id)).at(-1);
+      const stopped=!done && !!departure;
+      const plannedChange=events.filter(t=>t.kind==='reliefPlan'&&t.shiftId===to.id&&t.vehicleId===v.id).at(-1);
+      const assigned=done?done.personId:stopped&&departure.shiftId===to.id?'':plannedChange?plannedChange.personId:inc.length===1?inc[0].id:'', outgoing=done?.replaces || (stopped?departure.personId:plannedChange?.outgoingId || (out.length===1?out[0].id:''));
+      const status=assigned&&H.state(d,assigned,to.id,now),colour=status&&H.colour(status,boundary,now);
+      const late=!done && (colour && colour.kind==='red' && status.presence!=='Absent' || (!status && now>=boundary+15*60000));
+      const issue=v.active===false?'Véhicule HS':v.breakdownAlert?'Panne signalée':done?'':out.length>1||inc.length>1?'Double affectation':!assigned?'Entrant à affecter':from&&!outgoing?'Sortant à identifier':status.presence==='Absent'?'Entrant absent':late?'Relève en retard':out.some(x=>x.st.presence==='Absent')?'Sortant absent':'';
+      return {v,originalOut:out.length===1?out[0].id:'',correctOutgoing:stopped?'':plannedChange?.correctOutgoing||'',out:outgoing,inc:assigned,done,late,issue,plannedChange,stopped,source:stopped&&departure.shiftId===to.id?to:from};
+    }
+    const items=vehicles.map(record), completed=items.filter(x=>x.done).length;
+    function line(x){
+      const label=(x.stopped && !x.issue?'En attente':x.issue)|| (x.done?(x.done.pendingState?'Effectuée · à synchroniser':'Effectuée'):'En attente');
+      return '<button class="rv-line '+(x.issue||x.stopped?'rv-alert':x.done?'rv-done':'rv-wait')+'" data-car="'+e(x.v.id)+'"><b>'+e(x.v.letter||x.v.plate||x.v.id)+'</b><span>'+(x.stopped?'Véhicule à l’arrêt → ':!x.done&&from?e(name(x.out))+' → ':'')+e(name(x.inc))+'</span><small>'+e((x.issue?'! ':x.done?'✓ ':'◷ ')+label)+'</small></button>';
+    }
+    function extra(rows,side){return rows.filter(x=>x.st.role!=='Conducteur'||!vehicles.some(v=>v.id===x.st.vehicleId)).map(x=>'<button class="rv-line" data-person="'+e(x.id)+'" data-side="'+side+'"><b>'+e(name(x.id))+'</b><span>'+e(x.st.role)+'</span><small>'+e(side==='out'&&x.st.presence==='Attendu'?'Présence non confirmée':x.st.presence)+'</small></button>').join('');}
+    host.innerHTML='<section class="rv-board"><h2>Relève de '+e(to.start)+'</h2><div class="rv-count"><b>'+completed+(completed===1?' effectuée':' effectuées')+'</b><span>'+(items.length-completed)+' en attente</span><span>'+items.filter(x=>x.late).length+' en retard</span></div><progress aria-label="Relèves effectuées" max="'+Math.max(items.length,1)+'" value="'+completed+'"></progress>'+
+      items.filter(x=>x.issue||x.stopped).map(line).join('')+items.filter(x=>!x.done&&!x.issue&&!x.stopped).map(line).join('')+
+      '<details><summary>Relèves effectuées ('+completed+')</summary>'+items.filter(x=>x.done&&!x.issue).map(line).join('')+'</details><details><summary>Chargeurs et bénévoles sans véhicule</summary><h3>Sortants</h3>'+extra(outs,'out')+'<h3>Entrants</h3>'+extra(ins,'in')+'</details>'+button('Changements de poste','posts')+'</section>';
+    function presence(id,sh){const state=H.state(d,id,sh.id,now);
+      open(name(id),'<p>'+e(state.role+' · '+state.presence)+'</p><label>Situation<select name="status"><option value="arrival">Présent</option><option value="late">En retard</option><option value="absent">Absent</option><option value="depart">Parti</option></select></label><label>Heure prévue en cas de retard<input name="time" type="time"></label><label>Motif<textarea name="note"></textarea></label>'+button('Enregistrer','save',true),{save:()=>{const time=dialog.querySelector('[name=time]').value;return finish({type:dialog.querySelector('select').value,shiftId:sh.id,personId:id,note:dialog.querySelector('textarea').value,lateUntil:time?new Date(H.period({...sh,start:time})[0]).toISOString():''});}});
+    }
+    function payload(x,id){
+      const source=x.source||from;
+      return {correctOutgoing:x.correctOutgoing||'',type:source?'handover':'startDuty',fromShiftId:source?.id||'',shiftId:to.id,outgoingId:x.out,incomingId:id,vehicleId:x.v.id||'',external:!ins.some(m=>m.id===id)};
+    }
+    function canTake(x,id){
+      if(!id || id===x.out || items.some(r=>r.v.id!==x.v.id && (r.inc===id||r.out===id)))return false;
+      const p={...payload(x,id),note:'Sélection terrain',at:new Date(now).toISOString()};
+      try{p.expected=H.expectations(d,p);H.prepare(d,{id:'selection',role:'referent'},p,'selection');return true;}catch{return false;}
+    }
+    function choices(x){
+      const options=[...people.keys()].filter(id=>canTake(x,id));
+      open('Choisis le bénévole',select('Entrant','entrant','',options)+button('Continuer','next',true),{next:()=>{const id=dialog.querySelector('select').value;if(id)panel(x,id,true);}});
+    }
+    function select(label,field,current,ids,blank='Choisis une personne'){
+      const opts=[...new Set([current,...ids].filter(Boolean))].map(id=>'<option value="'+e(id)+'"'+(id===current?' selected':'')+'>'+e(name(id))+'</option>').join('');
+      return '<label>'+e(label)+'<select name="'+field+'"><option value="">'+e(blank)+'</option>'+opts+'</select></label>';
+    }
+    function incident(id){
+      open(name(id),'<label>Situation<select name="status"><option value="late">Retard</option><option value="absent">Absence</option></select></label><label data-time>Arrivée prévue<input type="time"></label><label>Motif<textarea maxlength="1000"></textarea></label>'+button('Enregistrer','save',true),{save:()=>{
+        const type=dialog.querySelector('select').value,time=dialog.querySelector('[type=time]').value;
+        return finish({type,shiftId:to.id,personId:id,note:dialog.querySelector('textarea').value,lateUntil:type==='late'&&time?new Date(H.period({...to,start:time})[0]).toISOString():''});
+      }});
+      dialog.querySelector('select').onchange=ev=>{dialog.querySelector('[data-time]').hidden=ev.target.value==='absent';};
+    }
+    function panel(x,id,changed=false){
+      const title=x.v.id?'Véhicule '+(x.v.letter||x.v.plate||x.v.id):'Relève du chargeur',source=x.source||from;
+      const car=items.find(r=>r.v.id===x.v.id);
+      const noteNeeded=changed || (id && !ins.some(p=>p.id===id) && !x.plannedChange && !x.done);
+      let body='';
+      if(x.done)body='<p>En poste · <b>'+e(name(id))+'</b></p>';
+      else {
+        if(x.stopped)body='<p><b>Véhicule à l’arrêt</b> · dernier départ : '+e(name(x.out))+'</p>';
+        else if(source && x.v.id){
+          const options=outs.filter(m=>m.id!==id && !m.st.replacedBy && m.st.presence==='Présent' &&
+            (!m.st.vehicleId||m.st.vehicleId===x.v.id) && !['Absent','Désisté'].includes(people.get(m.id)?.status) && people.get(m.id)?.active!==false && !items.some(r=>r.v.id!==x.v.id && (r.out===m.id || r.inc===m.id)));
+          body=select('Sortant','outgoing',x.out,options.map(m=>m.id));
+        }else body='<p>Sortant · '+e(source?name(x.out):'Premier créneau')+'</p>';
+        const candidates=[...people.keys()].filter(pid=>pid!==id && canTake(x,pid));
+        body+=select('Entrant prévu','incoming',id,candidates);
+      }
+      if(x.issue)body+='<p role="status">'+e(x.issue)+'</p>';
+      if(noteNeeded)body+='<label>Motif de la modification<textarea maxlength="1000" required></textarea></label>';
+      if(!x.done && id && canTake(x,id))body+=button('Valider la relève','confirm',true);
+      if(changed && id && source && canTake(x,id))body+=button('Enregistrer la relève prévue','plan');
+      if(x.done)body+=button('Annuler cette relève','undo');
+      if(x.done?.temporary)body+=button('Rendre le véhicule','return');
+      if(!x.done && id)body+=button('Retard ou absence de l’entrant','inc');
+      if(!x.done && !x.stopped && x.out && source)body+=button('Départ du sortant','out');
+      if(x.v.id)body+=button('État du véhicule / panne','vehicle');
+      body+=button('Réaffecter un poste','posts');
+      const commit=(plan)=>{const note=(dialog.querySelector('textarea')?.value||'').trim();if(noteNeeded&&!note)throw Error('Indique le motif de la modification.');const p=payload(x,id);return finish({...p,type:plan?'planReplacement':p.type,note});};
+      open(title,body,{confirm:()=>commit(false),plan:()=>commit(true),inc:()=>incident(id),
+        return:()=>panel({...x,out:id,source:to,done:null},'',true),
+        out:()=>open('Enregistrer le départ de '+name(x.out)+' ?',button('Confirmer le départ','yes',true),{yes:()=>finish({type:'depart',shiftId:source.id,targetShiftId:to.id,correctOutgoing:x.correctOutgoing,personId:x.out,vehicleId:x.v.id})}),
+        undo:()=>open('Annuler cette relève ?',button('Confirmer l’annulation','yes',true),{yes:()=>finish({...payload(x,id),type:'undo',undoGroup:x.done.notificationId})}),
+        vehicle:()=>{close();ctx.vehicle(x.v.id);},posts:()=>{close();ctx.posts();}});
+      const incoming=dialog.querySelector('[name=incoming]'),outgoing=dialog.querySelector('[name=outgoing]');
+      if(incoming)incoming.onchange=()=>panel(x,incoming.value,x.out!==car?.out || incoming.value!==car?.inc);
+      if(outgoing)outgoing.onchange=()=>{const next={...x,out:outgoing.value,correctOutgoing:outgoing.value===car?.originalOut?'':car?.originalOut};panel(next,id===next.out?'':id,next.out!==car?.out || id!==car?.inc);};
+    }
+    host.querySelectorAll('[data-car]').forEach(b=>b.onclick=()=>{const x=items.find(r=>r.v.id===b.dataset.car);panel(x,x.inc);});
+    host.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>{const id=b.dataset.person,side=b.dataset.side==='out',sh=side?from:to;
+      const match=events.find(t=>t.shiftId===sh.id && t.personId===id && t.action==='handover' && (side?t.presence==='Parti':t.presence==='Présent'));
+      if(match){panel({v:{id:''},out:side?id:match.replaces,done:match},side?match.replacedBy:id);return;}
+      if(!from){presence(id,to);return;}
+      open(name(id),button(side?'Est remplacé par…':'Remplace…','choose',true)+button('Présence / départ','presence'),{presence:()=>presence(id,sh),choose:()=>{
+        if(side){choices({v:{id:''},out:id});return;}
+        const opts=outs.filter(x=>x.id!==id && x.st.role==='Chargeur' && !events.some(t=>t.shiftId===from.id&&t.personId===x.id&&t.action==='handover'&&t.presence==='Parti'));
+        open('Qui est remplacé ?','<label>Sortant<select>'+opts.map(x=>'<option value="'+e(x.id)+'">'+e(name(x.id))+'</option>').join('')+'</select></label>'+button('Continuer','next',true),{next:()=>{const out=dialog.querySelector('select').value;if(out)panel({v:{id:''},out},id);}});
+      }});
+    });
+    host.querySelector('[data-command=posts]').onclick=ctx.posts;
+    return close;
   }
-  host.innerHTML='<article class="card relief-heading"><h2>Relève en direct</h2><p><b>'+esc(to.name||to.id)+' · '+esc(to.start)+'</b> — '+(elapsed<0?'dans '+(-elapsed)+' min':'depuis '+elapsed+' min')+'</p><p>Glisse la poignée du sortant sur l’arrivant. Tu peux aussi toucher les deux personnes successivement.</p><p class="relief-legend"><span>🟢 Présent</span><span>🟠 Attendu / retard validé</span><span>🔴 Absent / arrivée non confirmée à +15</span></p><div id="reliefLive" role="status" aria-live="polite">Sélectionne un sortant.</div></article><div class="relief-board"><section><h3>Sortants'+(from?' · '+esc(from.end):'')+'</h3>'+(from?H.members(d,from.id).map(function(id){return tile(id,'out');}).join(''):'<p>Premier créneau : enregistre les arrivées.</p>')+'</section><section><h3>Arrivants · '+esc(to.start)+'</h3>'+H.members(d,to.id).map(function(id){return tile(id,'in');}).join('')+'</section></div><article class="card"><button type="button" id="reliefExternal" class="button secondary" '+(!from?'disabled':'')+'>Remplaçant extérieur / référent</button><button type="button" id="reliefPosts" class="button secondary">Changements de poste</button><p class="muted">Le sortant reste en poste tant que son départ ou sa relève n’est pas enregistré. Aucune promotion ni permutation automatique.</p></article>';
-  function announce(s){var live=host.querySelector('#reliefLive');if(live)live.textContent=s;}
-  function modal(html){var root=document.querySelector('#modalRoot');root.innerHTML='<div class="pub-ack-backdrop"><section class="pub-ack-panel relief-dialog" role="dialog" aria-modal="true" aria-label="Confirmer la relève">'+html+'</section></div>';var cancel=root.querySelector('[data-cancel]');cancel.onclick=function(){root.innerHTML='';ctx.resume();};return root;}
-  function send(button,p,root){button.disabled=true;ctx.save(p).then(function(){root.innerHTML='';ctx.refresh();}).catch(function(e){var error=root.querySelector('[role=alert]');error.textContent=e.message;button.disabled=false;});}
-  function confirm(outId,inId,external){clean();if(!outId){announce('Touche d’abord le sortant.');return;}ctx.pause();var st=H.state(d,outId,from.id,now),vehicles=(d.vehicles||[]).filter(function(v){return !v.deleted&&v.active!==false;});
-   var root=modal('<h2>Valider cette relève</h2><p><strong>'+esc(name(outId))+'</strong> → <strong>'+esc(name(inId))+'</strong></p><p>'+esc(st.role)+' · départ du sortant et prise de poste de l’arrivant maintenant.</p><form id="reliefConfirm">'+(st.role==='Conducteur'?'<label>Véhicule<select name="vehicleId" required><option value="">Choisir le véhicule</option>'+vehicles.map(function(v){return '<option value="'+esc(v.id)+'" '+(st.vehicleId===v.id?'selected':'')+'>'+esc([v.letter,v.plate].filter(Boolean).join(' · '))+'</option>';}).join('')+'</select></label>':'')+'<label>Motif si remplacement ou changement de poste<textarea name="note" rows="2" maxlength="1000"></textarea></label><label class="check"><input type="checkbox" required> L’arrivant est présent et la relève est effective.</label><p role="alert"></p><button class="button primary">Confirmer la relève</button><button type="button" class="button secondary" data-cancel>Annuler</button></form>');
-   root.querySelector('form').onsubmit=function(e){e.preventDefault();var f=e.currentTarget;send(f.querySelector('button'),{type:'handover',outgoingId:outId,incomingId:inId,fromShiftId:from.id,shiftId:to.id,vehicleId:f.elements.vehicleId?f.elements.vehicleId.value:'',note:f.elements.note.value,external:!!external,at:new Date(ctx.now()).toISOString()},root);};
-  }
-  host.querySelectorAll('.relief-handle').forEach(function(handle){var tile=handle.closest('[data-relief-person]');
-   handle.onclick=function(){if(handle.dataset.suppress){delete handle.dataset.suppress;return;}picked=tile.dataset.reliefPerson;announce(name(picked)+' sélectionné. Touche son arrivant.');};
-   handle.onpointerdown=function(e){if(e.button!==0)return;e.preventDefault();clean();picked=tile.dataset.reliefPerson;drag={id:picked,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,moved:false};handle.setPointerCapture(e.pointerId);tile.classList.add('relief-dragging');ctx.pause();
-    function animate(){if(!drag)return;var edge=90,delta=drag.y<edge?-10:drag.y>innerHeight-edge?10:0;if(delta)window.scrollBy(0,delta);var target=document.elementFromPoint(drag.x,drag.y),tileTarget=target&&target.closest('[data-side="in"]');host.querySelectorAll('.relief-over').forEach(function(t){t.classList.remove('relief-over');});if(tileTarget)tileTarget.classList.add('relief-over');frame=requestAnimationFrame(animate);}frame=requestAnimationFrame(animate);
-   };
-   handle.onpointermove=function(e){if(!drag)return;drag.x=e.clientX;drag.y=e.clientY;drag.moved=drag.moved||Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>8;};
-   handle.onpointerup=function(e){if(!drag)return;var moved=drag.moved,id=drag.id,target=document.elementFromPoint(e.clientX,e.clientY),tileTarget=target&&target.closest('[data-side="in"]');if(handle.hasPointerCapture(e.pointerId))handle.releasePointerCapture(e.pointerId);clean();ctx.resume();if(moved){handle.dataset.suppress='true';if(tileTarget)confirm(id,tileTarget.dataset.reliefPerson,false);else announce('Relève non modifiée. Dépose sur un arrivant.');}else announce(name(id)+' sélectionné. Touche son arrivant.');};
-   handle.onpointercancel=function(){clean();ctx.resume();announce('Déplacement annulé. Aucune relève modifiée.');};
-  });
-  host.querySelectorAll('[data-incoming]').forEach(function(b){b.onclick=function(){confirm(picked,b.dataset.incoming,false);};});
-  host.querySelector('#reliefExternal').onclick=function(){if(!picked){announce('Sélectionne d’abord le sortant à remplacer.');return;}ctx.pause();var available=(d.people||[]).filter(function(p){return !p.deleted&&p.active!==false&&!['Absent','Désisté'].includes(p.status)&&p.id!==picked&&!H.members(d,to.id).includes(p.id);}),root=modal('<h2>Remplacement exceptionnel</h2><label>Personne présente<select id="reliefReplacement"><option value="">Choisir</option>'+available.map(function(p){return '<option value="'+esc(p.id)+'">'+esc(name(p.id))+(p.role==='referent'?' · Référent':'')+'</option>';}).join('')+'</select></label><button class="button primary" id="reliefChoose">Continuer</button><button class="button secondary" data-cancel>Annuler</button>');root.querySelector('#reliefChoose').onclick=function(){var id=root.querySelector('select').value;if(id)confirm(picked,id,true);};};
-  host.querySelectorAll('[data-presence]').forEach(function(b){b.onclick=function(){ctx.pause();var root=modal('<h2>'+esc(name(b.dataset.presence))+'</h2><form id="reliefPresence"><label>Situation<select name="type"><option value="arrival">Présent</option><option value="late">En retard</option><option value="absent">Absent</option><option value="depart">Parti</option></select></label><label>Arrivée prévue en cas de retard (heure de Paris)<input type="time" name="lateTime"></label><label>Motif<textarea name="note" maxlength="1000"></textarea></label><p>Un départ libère le poste ; personne ne le reprend automatiquement.</p><p role="alert"></p><button class="button primary">Enregistrer maintenant</button><button type="button" class="button secondary" data-cancel>Annuler</button></form>');root.querySelector('form').onsubmit=function(e){e.preventDefault();var f=e.currentTarget,sh=d.shifts.find(function(s){return s.id===b.dataset.shift;}),late=f.elements.lateTime.value;send(f.querySelector('button'),{type:f.elements.type.value,personId:b.dataset.presence,shiftId:b.dataset.shift,at:new Date(ctx.now()).toISOString(),lateUntil:late?new Date(H.period({date:sh.date,start:late,end:sh.end})[0]).toISOString():'',note:f.elements.note.value},root);};};});
-  host.querySelector('#reliefPosts').onclick=ctx.posts;
-  return clean;
- }
- root.ScreenHandover={mount:mount};
+  root.ScreenHandover={mount};
 })(window);

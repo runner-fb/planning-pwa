@@ -1,0 +1,321 @@
+--- a/Code.gs
++++ b/Code.gs
+@@ -244,6 +244,7 @@
+ const state = JSON.parse(rows.map((r) => r[2]).join(""));
+   state.uploads = state.uploads || [];
+   state.ops = state.ops || [];
++  if (!state.runnerInitialEdition) state.runnerInitialEdition=String(state.config.year);
+   return state;
+ }
+ function save_(s) {
+@@ -300,6 +301,7 @@
+         "Beauregard V2 API en ligne. " + BUILD
+       );
+     }
++    if (p.api === 'runnerRequestCode') throw Error('Utilise le formulaire de connexion.');
+     if (p.api === "ping") {
+       return jsonResponse_({ ok: true, build: BUILD, at: now_() });
+     }
+@@ -321,6 +323,16 @@
+ }
+ 
+ function doPost(e) {
++  if (String(e.postData?.type || '').split(';')[0] === 'text/plain') {
++    let requestId = '';
++    try {
++      const r = JSON.parse(e.postData.contents);
++      requestId = String(r.requestId || '');
++      return jsonResponse_({ok:true,requestId,data:dispatch_(r)});
++    } catch (error) {
++      return jsonResponse_({ok:false,requestId,error:String(error.message || error)});
++    }
++  }
+   let requestId = "";
+   try {
+     const r = JSON.parse(e.parameter.payload || "{}");
+@@ -356,7 +368,7 @@
+     throw Error("SESSION_EXPIRED");
+   if (u.role === "vehicles" && !s.config.vehicleAccess)
+     throw Error("Accès Véhicules fermé");
+-  if (u.personId && !s.people.some((p) => p.id === u.personId && BG.active(p)))
++  if (u.personId && !s.people.some((p) => p.id === u.personId && runnerAccessAllowed_(s,p)))
+     throw Error("Accès désactivé");
+   if (u.personId) {
+     const current = s.people.find((p) => p.id === u.personId);
+@@ -374,6 +386,7 @@
+   lock.waitLock(30000);
+   try {
+   let s = load_();
++  if (r.action === 'runnerRequestCode') return runnerRequestCode_(s,r.data || {});
+ 
+   chargerConfigEdition_(s);
+ synchroniserCreneauxDepuisSheet_(s);
+@@ -387,9 +400,13 @@
+       const globalKey = "tries:total:" + prefix;
+       const tries = Number(cache.get(key) || 0);
+       const total = Number(cache.get(globalKey) || 0);
+-      if (tries >= 6 || total >= 30)
++      const wide = Number(cache.get('runner-login-failures') || 0);
++      if (tries >= 6 || total >= 30 || wide >= 150)
+         throw Error("Trop de tentatives. Attends 10 minutes.");
+ 
++      const proof=hash_(code);
++      const pending=(s.codeRequests||[]).find(q=>q.pendingHash===proof && q.time>Date.now()-86400000);
++      if(pending)runnerActivateCode_(s,pending);
+       let u;
+       if (
+         hash_(code) ===
+@@ -409,7 +426,7 @@
+       else {
+         const a = s.access.find((x) => (x.hash === hash_(code) || x.hash === hash_(code.toUpperCase())) && x.active);
+         const p =
+-          a && s.people.find((x) => x.id === a.personId && BG.active(x));
++          a && s.people.find((x) => x.id === a.personId && runnerAccessAllowed_(s,x));
+         if (p)
+           u = {
+             id: p.id,
+@@ -419,6 +436,7 @@
+           };
+       }
+             if (!u || !u.name) {
++        cache.put('runner-login-failures', String(wide + 1), 600);
+         cache.put(key, String(tries + 1), 600);
+         cache.put(globalKey, String(total + 1), 600);
+         throw Error("Code invalide ou nom opérateur manquant");
+@@ -436,14 +454,14 @@
+         expires: new Date(Date.now() + 30 * 86400000).toISOString(),
+       });
+       save_(s);
+-      return { user: u, token, build: BUILD };
++      return { user: u, token, expires:s.sessions.at(-1).expires, build: BUILD };
+     }
+     const u = user_(s, r.token),
+       d = r.data || {};
+     if (r.action === "vehicleIdentity") return vehicleIdentity_(s,u);
+     if (r.action === "sync") {
+       save_(s);
+-      const view = view_(s, u),
++      const view = runnerMemberView_(s,u,view_(s,u)),
+         since =
+           d.role === u.role && Number(d.since) <= s.version
+             ? Number(d.since) || 0
+@@ -494,7 +512,13 @@
+       if (done.author !== u.id) throw Error("Identifiant déjà utilisé");
+       return done.result;
+     }
++    const terrainBefore = new Set(s.terrain.map(t=>t.id));
+     let result = mutate_(s, u, r.action, d, id);
++    if (r.action !== 'runnerRelief' && !result.conflict && ['save','vehicleAvailability','incident','assignVehicleLetter'].includes(r.action)) {
++      s.terrain.filter(t=>!terrainBefore.has(t.id) && !t.kind && t.personId && t.shiftId && ['Conducteur','Chargeur'].includes(t.role)).forEach(t=>{
++        runnerOperational_(s,u,{...t,type:'post',at:t.at||now_()},id+'-'+t.id,[]);
++      });
++    }
+     const storedResult = BG.clone(result);
+     delete storedResult.code;
+     if (result.code) storedResult.codeAlreadyShown = true;
+@@ -538,7 +562,7 @@
+ }
+ function published_(s) {
+   return (
+-    s.publications.filter((x) => !x.deleted).at(-1)?.snapshot || {
++    RunnerPlanning.latest(s)?.snapshot || {
+       assignments: [],
+       rotations: [],
+     }
+@@ -1615,7 +1639,6 @@
+ }
+ 
+ function mutate_(s, u, action, d, op) {
+-  if (action === "runnerRelief") return runnerRelief_(s, u, d, op);
+   if (action === "formSettings") {
+     role_(u,["admin"]);requireEditable_(s,"forms");
+     const close=String(d.closeAt||"");if(!Number.isFinite(Date.parse(close)))throw Error("Date de clôture invalide");
+@@ -1628,6 +1651,10 @@
+   if (action === "validateForms") {role_(u,["admin"]);requireEditable_(s,"forms");s.config.formsChecked=d.checked===true;return {ok:true};}
+   if (action === "syncReceivedVehicles") {role_(u,["admin"]);return importReceivedVehicles_(s);}
+ 
++  if (action === 'runnerRelief') return runnerRelief_(s,u,d,op);
++  if (['publish','runnerReview','runnerRemind','runnerResolve','runnerEditDraft','runnerSubscribe'].includes(action)) return runnerWorkflowAction_(s,u,action,d,op);
++  if (action === 'sendPublication' && RunnerPlanning.latest(s)?.reviews) return runnerWorkflowAction_(s,u,'runnerRemind',{publicationId:RunnerPlanning.latest(s).id,personId:d.personId},op);
++  if (action === 'resetEdition') s.codeRequests=[];
+   if (action === "planningChecks") { role_(u, ["admin"]); return {checks:controlesPlanningV2_({...s, assignments:s.assignments.filter(BG.active), rotations:s.rotations.filter(BG.active)})}; }
+   if (action === "sendForms") {
+     role_(u, ["admin"]);
+@@ -1829,7 +1856,7 @@
+         throw Error("Nom et prénom obligatoires");
+       if (!["benevole", "referent"].includes(row.role))
+         throw Error("Rôle invalide");
+-      if (row.deleted) s.sessions = s.sessions.filter((x) => x.personId !== row.id);
++      if (!runnerEnabled_(row)) s.sessions = s.sessions.filter((x) => x.personId !== row.id);
+     }
+             if (k === "shifts" || k === "missions" || k === "concerts") {
+       if (
+@@ -2317,7 +2344,7 @@
+     s.sessions = s.sessions.filter((a) => a.personId !== p.id);
+     /* Le résultat de l'opération ne contient jamais le code. */ if (d.send) {
+       if (!p.email) throw Error("Email manquant");
+-      MailApp.sendEmail(
++      runnerSendEmail_(
+         p.email,
+         "Ton accès Beauregard",
+         "Bonjour " +
+@@ -2375,16 +2402,7 @@
+       Date.parse(s.config.closeAt) <= Date.now()
+     )
+       throw Error("Contrôle équipe, créneaux, concerts et clôture requis");
+-    if (
+-      s.people
+-        .filter(BG.active)
+-        .some(
+-          (p) =>
+-            p.role !== "referent" &&
+-            !s.access.some((a) => a.personId === p.id && a.active),
+-        )
+-    )
+-      throw Error("Crée les accès avant ouverture");
++
+     s.config.formOpen = true;
+     s.config.phase = "Formulaire ouvert";
+     installReminder_();
+@@ -2396,11 +2414,12 @@
+     if (!s.config.formOpen || !Number.isFinite(Date.parse(s.config.closeAt)) || Date.now() >= Date.parse(s.config.closeAt))
+       throw Error("Formulaire fermé");
+     const personId = u.role === "benevole" ? u.id : d.personId || u.id;
+-    const f = s.forms.find((x) => x.personId === personId);
++    const f = s.forms.find(x=>runnerFormEdition_(x,s,personId));
+     return {
+       row: upsert_(s, "forms", {
+         ...f,
+-        id: personId,
++        id: f?.id || String(s.config.year)+'/'+personId,
++        edition: s.config.year,
+         personId,
+         startedAt: f?.startedAt || now_(),
+         status: f?.status || "En cours",
+@@ -2411,7 +2430,7 @@
+     if(action === "adminFormSubmit") {role_(u,["admin"]);requireEditable_(s,"forms");}
+     role_(u, ["benevole", "referent", "admin"]);
+     const pid = u.role === "benevole" ? u.id : d.personId,
+-      old = s.forms.find((x) => x.personId === pid);
++      old = s.forms.find(x=>runnerFormEdition_(x,s,pid));
+     const close = Date.parse(s.config.closeAt),
+       grace =
+         old &&
+@@ -2426,8 +2445,11 @@
+     if (!p) throw Error("Personne absente");
+     const f = {
+       ...d,
+-      id: pid,
+-      personId: pid,
++      id: old?.id || String(s.config.year)+'/'+pid,
++      edition:s.config.year,
++      partners:runnerPartners_(s,d.partners,pid),
++      partnerNote:String(d.partnerNote||'').trim().slice(0,1000),
++      personId:pid,
+       status: "Reçu",
+       submittedAt: now_(),
+     };
+@@ -3395,7 +3417,7 @@
+       ".\n" +
+       (code
+         ? "Ton nouveau code personnel : " + code + "\n"
+-        : "Ton code personnel déjà reçu reste valable.\n") +
++        : "Pour obtenir ton code, ouvre l’application et touche le lien sous Se connecter.\n") +
+       "Le premier accès télécharge les données nécessaires au hors ligne.\nAndroid : menu du navigateur > Installer l’application.\niPhone : Safari > Partager > Sur l’écran d’accueil.";
+   if (kind === "app")
+     text += "\nTon espace opérationnel Beauregard est ouvert.";
+@@ -3408,7 +3430,7 @@
+     const report = { id: id + "-" + p.id, personId: p.id, kind, at: now_() };
+     try {
+       if (!p.email) throw Error("Adresse manquante");
+-      MailApp.sendEmail(
++      runnerSendEmail_(
+         p.email,
+         kind === "form"
+           ? (s.config.formMailSubject||"Beauregard — formulaire ouvert")
+@@ -3467,7 +3489,7 @@
+       if (s.deliveries.some((r) => r.id === id && r.status === "Envoyé"))
+         continue;
+       try {
+-        MailApp.sendEmail(
++        runnerSendEmail_(
+           p.email,
+           "Beauregard — pense à ton formulaire",
+           editionMail_(
+@@ -3718,7 +3740,7 @@
+         item.startedAt = now_();
+         touch_(s, item);
+         save_(s);
+-        MailApp.sendEmail({
++        runnerSendEmail_({
+           to: item.to,
+           subject: "Beauregard — planning V" + pub.number,
+           body: mail.text,
+@@ -3763,8 +3785,7 @@
+ function checkFormOpening_(s, cfg) {
+   if (!cfg.teamChecked || !cfg.shiftsChecked || !cfg.concertsChecked || !Number.isFinite(Date.parse(cfg.closeAt)) || Date.parse(cfg.closeAt) <= Date.now())
+     throw Error("Vérifie équipe, créneaux, concerts et renseigne une clôture future avant ouverture");
+-  if (s.people.filter(BG.active).some((p) => p.role !== "referent" && !s.access.some((a) => a.personId === p.id && a.active)))
+-    throw Error("Crée les accès avant ouverture");
++
+ }
+ 
+ /* Vérification en lecture seule : travaille sur une copie, ne sauvegarde rien. */
+@@ -3793,6 +3814,7 @@
+ // Import non destructif des réponses de REPONSES_FORMULAIRE pour la simulation.
+ // Les formulaires enregistrés dans l'application restent inchangés.
+ function simulationDepuisReponsesSheet_(s) {
++  s={...s,forms:s.forms.filter(f=>runnerFormEdition_(f,s,f.personId))};
+   const sh = ss_().getSheetByName("REPONSES_FORMULAIRE");
+   if (!sh || sh.getLastRow() < 2) return s;
+   const data = sh.getDataRange().getDisplayValues();
+@@ -3804,8 +3826,10 @@
+   const accepted = new Set(["reçu","recu","validé","valide"]);
+   const grouped = new Map();
+   for (const row of data) {
+-    const id = get(row,"benevole_id"), date = get(row,"date");
++    const id = get(row,"benevole_id"), date = runnerFormDate_(get(row,"date"));
+     if (!id && !date) continue;
++    const ed=get(row,'edition')||get(row,'édition')||get(row,'annee')||get(row,'année')||date.slice(0,4);
++    if(String(ed)!==String(s.config.year))continue;
+     if (!accepted.has(get(row,"statut").toLowerCase())) continue;
+     if (!s.people.some(p => String(p.id) === id && BG.active(p))) continue;
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error("REPONSES_FORMULAIRE : date invalide pour " + id);
+@@ -3821,9 +3845,13 @@
+     f.submittedAt = get(row,"envoi_formulaire") || f.submittedAt;
+   }
+   if (!grouped.size) return s;
++  for(const f of s.forms.filter(x=>x.submittedAt)){
++    const sheet=grouped.get(String(f.personId));
++    if(sheet && (!sheet.submittedAt || Date.parse(f.submittedAt)>=Date.parse(sheet.submittedAt)))grouped.delete(String(f.personId));
++  }
+   const forms = (s.forms || []).filter(f => !grouped.has(String(f.personId)));
+   forms.push(...grouped.values());
+-  for(const edited of (s.forms||[]).filter(f=>f.adminEditedAt&&!f.deleted)){const i=forms.findIndex(f=>String(f.personId)===String(edited.personId));if(i>=0)forms[i]=edited;else forms.push(edited);}
++  for(const edited of (s.forms||[]).filter(f=>f.adminEditedAt&&runnerFormEdition_(f,s,f.personId))){const i=forms.findIndex(f=>String(f.personId)===String(edited.personId));if(i>=0)forms[i]=edited;else forms.push(edited);}
+   return {...s,forms};
+ }
+ 
+@@ -3831,16 +3859,20 @@
+ function statistiquesReponsesSheet_(s) {
+   const sh = ss_().getSheetByName("REPONSES_FORMULAIRE");
+   if (!sh) throw Error("Feuille REPONSES_FORMULAIRE introuvable");
+-  if (sh.getLastRow() < 2) {const ids=(s.forms||[]).filter(f=>f.adminEditedAt&&!f.deleted).map(f=>String(f.personId));return {received:ids.length,receivedIds:ids};}
++  if (sh.getLastRow() < 2) {const ids=(s.forms||[]).filter(f=>f.adminEditedAt&&runnerFormEdition_(f,s,f.personId)).map(f=>String(f.personId));return {received:ids.length,receivedIds:ids};}
+   const data = sh.getDataRange().getDisplayValues();
+   const headers = data.shift().map(x => String(x).trim().toLowerCase());
+   const idCol = headers.indexOf("benevole_id");
+   const statusCol = headers.indexOf("statut");
+   if (idCol < 0 || statusCol < 0) throw Error("REPONSES_FORMULAIRE : colonnes benevole_id ou statut manquantes");
+   const active = new Set((s.people || []).filter(p => BG.active(p) && p.status !== "Désisté").map(p => String(p.id)));
+-  const received = new Set((s.forms||[]).filter(f=>f.adminEditedAt&&!f.deleted&&active.has(String(f.personId))).map(f=>String(f.personId)));
++  const received = new Set((s.forms||[]).filter(f=>f.adminEditedAt&&runnerFormEdition_(f,s,f.personId)&&active.has(String(f.personId))).map(f=>String(f.personId)));
++  const editionCol=headers.findIndex(x=>['edition','édition','annee','année'].includes(x));
++  const dateCol=headers.indexOf('date');
+   for (const row of data) {
+     const id = String(row[idCol] || "").trim();
++    const edition=row[editionCol] || runnerFormDate_(row[dateCol]).slice(0,4) || s.runnerInitialEdition;
++    if(String(edition)!==String(s.config.year))continue;
+     const status = String(row[statusCol] || "").trim().toLowerCase();
+     if (active.has(id) && ["reçu","recu","validé","valide"].includes(status)) received.add(id);
+   }
