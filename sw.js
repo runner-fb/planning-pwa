@@ -3,7 +3,7 @@
  * jamais mise en cache. Le HTML est rafraîchi par le réseau et conservé
  * uniquement pour permettre un redémarrage hors ligne.
  */
-const SHELL = 'beauregard-v2-shell-29-concerts';
+const SHELL = 'beauregard-v2-shell-30-disponibilites-releves';
 const SHELL_FILES = [
   './',
   './index.html',

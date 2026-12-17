@@ -330,9 +330,6 @@
     if(key!=='vehicles')state.adminVehicleView=false;
     state.page = key;
 
-    if (key === "form" && navigator.onLine && !(state.data.forms || []).some(function(f){return f.personId === state.user.id;})) {
-      onlineAction("formStart", {personId:selfPersonId()}).catch(function(e){notice(e.message,"error");});
-    }
     state.open = "";
     if (key !== "team") state.personId = "";
     if (key !== "creneaux") { state.shiftMode = ""; state.shiftId = ""; }
@@ -1022,7 +1019,12 @@
     wireNav();
   }
 
-  function formQuestionLabels(){return Object.assign({first:'Premier choix',second:'Second choix',work:'Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix',concerts:'Concerts souhaités (3 maximum)',note:'Note du formulaire',overlap:'J’accepte les chevauchements de concerts de 30 minutes maximum'},(state.data.config||{}).formQuestions||{});}
+  function formQuestionLabels(){
+    const defaults={first:'Premier choix',second:'Second choix',work:'Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix',concerts:'Concerts souhaités (3 maximum)'};
+    const saved=state.data.config?.formQuestions||{};
+    for(const key of Object.keys(defaults))if(saved[key])defaults[key]=saved[key];
+    return defaults;
+  }
   function renderFormsPage(c,d){
     var cfg=d.config||{},date=cfg.closeAt&&new Date(cfg.closeAt),value=date&&isFinite(date)?new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16):'',q=formQuestionLabels();
     var ps=AdminUX.people(d).filter(function(p){return p.role!=='referent';}),received=new Set(((d.responseStats||{}).receivedIds||[]).map(String)),known=Array.isArray((d.responseStats||{}).receivedIds),count=ps.filter(function(p){return received.has(String(p.id));}).length;
@@ -1175,7 +1177,7 @@
     }else body='<p>'+(ref?'Aucun créneau en cours.':'Aucun créneau publié à venir.')+'</p>';
     if(chosen)body+=ref?'<button class="person-row" data-terrain-shift="'+esc(chosen.id)+'"><span>'+esc(chosen.name+' · '+chosen.start+'–'+chosen.end)+'</span><span>›</span></button>':shiftCard(chosen,d);
     var msgs=activeRows(d,'messages').slice(-3).reverse();
-    c.innerHTML=card('Créneau en cours',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false)+(d.config&&d.config.formOpen&&state.role!=='vehicles'?'<button class="button primary" data-page="form">Mon formulaire de disponibilités</button>':'');
+    c.innerHTML=card('Créneau en cours',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false)+(d.config&&(d.config.formOpen||submittedForm(d,selfPersonId())||d.config.formReceived)&&state.role!=='vehicles'?'<button class="button primary" data-page="form">Mon formulaire de disponibilités</button>':'');
     if(state.role==='benevole')c.insertAdjacentHTML('beforeend','<button class="button secondary wide" data-page="vehicles">Véhicules</button>');
     wireManagement();wireNav();wirePersonalShifts(d);
   }
@@ -1436,7 +1438,7 @@
   var localTerrain=[], reliefPending=[], reliefCleanup=null, reliefPaused=false, reliefPosts=false;
   function reliefView(d){
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},out=Object.assign({},d,{assignments:snapshot.assignments||d.assignments||[],rotations:snapshot.rotations||d.rotations||[],terrain:(d.terrain||[]).slice()});
-    reliefPending.filter(function(r){return r.state==='pending';}).forEach(function(r){try{out.terrain=out.terrain.concat(RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id).map(function(t){return Object.assign({},t,{pendingState:'pending'});}));}catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}});
+    (state.testMode?[]:reliefPending).filter(function(r){return r.state==='pending';}).forEach(function(r){try{out.terrain=out.terrain.concat(RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id).map(function(t){return Object.assign({},t,{pendingState:'pending'});}));}catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}});
     return out;
   }
   function saveRelief(payload){
@@ -1450,8 +1452,8 @@
     if(reliefPosts){renderPostChanges(c,d);var back=document.createElement('button');back.className='button secondary';back.textContent='‹ Relève en direct';back.onclick=function(){reliefPosts=false;render();};c.prepend(back);return;}
     if(!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
     var currentPair=RunnerHandover.boundary(d,appNow());if(currentPair)state.terrainShift=currentPair.to.id;
-    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{now:appNow,esc:esc,save:saveRelief,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},posts:function(){reliefPosts=true;render();}});
-    var failed=reliefPending.filter(function(r){return r.state!=='pending';});
+    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{now:appNow,esc:esc,save:saveRelief,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
+    var failed=(state.testMode?[]:reliefPending).filter(function(r){return r.state!=='pending';});
     if(failed.length){var box=document.createElement('article');box.className='card';box.innerHTML='<h2>Relèves à arbitrer</h2><p>Ces actions ne sont pas appliquées au serveur. Synchronise puis compare avant de les annuler et de saisir la bonne relève.</p>'+failed.map(function(r){return '<p>'+esc(r.at+' · '+(r.error||r.state))+'</p><button class="button secondary" data-discard-relief="'+esc(r.id)+'">Annuler cette action non envoyée</button>';}).join('');c.appendChild(box);box.querySelectorAll('[data-discard-relief]').forEach(function(b){b.onclick=function(){if(confirm('Annuler uniquement cette action locale rejetée ? Les données serveur restent inchangées.'))Queue.remove(b.dataset.discardRelief).then(refreshPending).then(render);};});}
   }
   function renderPostChanges(c,d){
@@ -1529,12 +1531,50 @@
       (manager?'<form id="incidentForm" class="form-grid"><input type="hidden" name="vehicleId" value="'+esc(v.id)+'"><label>Signalement<select name="type"><option>Panne</option><option>Plein à faire</option><option>Autre</option></select></label><label>Description<textarea name="description"></textarea></label><button class="button primary">Enregistrer le signalement</button></form>':'')+
       card('Réceptions et retours — consultation',(d.receptions||[]).filter(function(r){return r.vehicleId===v.id||String(r.plate).replace(/[^A-Z0-9]/gi,'').toUpperCase()===String(v.plate).replace(/[^A-Z0-9]/gi,'').toUpperCase();}).map(function(r){return '<details><summary>'+esc((r.direction||'Réception')+' · '+(r.status||'')+' · '+(r.createdAt||r.at||''))+'</summary>'+receptionDetails(r)+(r.pdfUrl&&/^https:\/\//.test(r.pdfUrl)?'<a class="button secondary" target="_blank" rel="noopener" href="'+esc(r.pdfUrl)+'">Voir le constat PDF</a>':'')+'</details>';}).join('')||'<p>Aucun constat disponible.</p>');wireManagement();wireVehicleSettings();
   }
+  function currentForm(f,d,id){
+    const edition=f.edition || String(f.choices?.[0]?.date||'').slice(0,4);
+    return !f.deleted && f.personId===id && (!edition || String(edition)===String(d.config.year));
+  }
+  function submittedForm(d,id){
+    return (d.forms||[]).find(f=>currentForm(f,d,id) && (f.submittedAt || ['reçu','recu','validé','valide'].includes(String(f.status||'').trim().toLowerCase())));
+  }
+  function formNote(f){
+    return [...new Set([f.note||f.notes,f.partnerNote].map(value=>String(value||'').trim()).filter(Boolean))].join('\n\n');
+  }
+  function renderSubmittedForm(c,d,p,reply){
+    const slots=new Map([...(d.shifts||[]),...(d.config.formSlots||[])].map(s=>[s.id,s]));
+    const shiftLabel=id=>{const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
+    const choices=(reply.choices||[]).map(ch=>'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>Premier choix · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
+      (ch.work?'<p>Un seul choix pour contrainte professionnelle.</p>':ch.second?'<p>Second choix · '+esc(shiftLabel(ch.second))+'</p>':'')+'</section>').join('');
+    const concerts=(reply.concerts||[]).map(id=>(d.concerts||[]).find(x=>x.id===id)?.artist||id);
+    const partners=(reply.partners||[]).map(id=>{const person=(d.people||[]).find(x=>x.id===id);return person?[person.firstName,person.lastName].filter(Boolean).join(' '):id;});
+    const note=formNote(reply);
+    const email=state.testMode?'anthony@example.invalid':window.BEAUREGARD_CONFIG?.FORM_CONTACT_EMAIL||'bodereaua@gmail.com';
+    const subject='Mes disponibilités Beauregard '+d.config.year+' – '+[p.firstName,p.lastName].filter(Boolean).join(' ');
+    c.innerHTML=card('Mes disponibilités','<p>Tu as transmis ton formulaire. Tu peux consulter tes réponses ici.</p>'+choices+
+      (concerts.length?'<h3>Concerts souhaités</h3><p>'+esc(concerts.join(', '))+'</p>':'')+
+      (partners.length?'<h3>Avec qui tu souhaites travailler</h3><p>'+esc(partners.join(', '))+'</p>':'')+
+      (note?'<h3>Un petit mot à nous laisser ?</h3><p class="form-response-note">'+esc(note)+'</p>':'')+
+      '<p>Une disponibilité a changé ? Écris-moi pour me le signaler.</p><a class="button primary" href="mailto:'+esc(email)+'?subject='+encodeURIComponent(subject)+'">Écrire à Anthony</a>');
+  }
   function renderVolunteerForm(c,d) {
     var p=(d.people||[]).find(function(p){return p.id===(state.role==='admin'&&state.editFormPerson||selfPersonId());});
     if(!p){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
-    var old=(d.forms||[]).find(function(f){return f.personId===p.id;})||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
+    var old=(d.forms||[]).find(f=>currentForm(f,d,p.id))||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
+    const sent=submittedForm(d,p.id);
+    if(state.role!=='admin' && (sent || (state.role==='benevole' && (d.config.formReceived || d.responseStats?.receivedIds?.includes(p.id))))){
+      renderSubmittedForm(c,d,p,sent||old);
+      return;
+    }
     var labels=formQuestionLabels();
-    c.innerHTML=(state.role==='admin'?uxButton('‹ Formulaire','forms'):'')+(!navigator.onLine?'<p class="notice">Ce formulaire se transmet en ligne avant le festival. Reconnecte-toi pour envoyer ta réponse.</p>':'')+'<form id="volunteerForm" class="form-grid"><h2 class="full">Mes disponibilités</h2>'+dates.map(function(date,i){var choice=(old.choices||[]).find(function(c){return c.date===date;})||{}, rows=slots.filter(function(s){return s.date===date;});return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend><label>'+esc(labels.first)+'<select name="first'+i+'">'+options(rows,choice.first,function(s){return s.name;})+'</select></label><label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(rows,choice.second,function(s){return s.name;})+'</select></label><label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'>'+esc(labels.work)+'</label></fieldset>';}).join('')+'<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+activeRows(d,'concerts').map(function(x){return '<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).indexOf(x.id)>=0?' checked':'')+'>'+esc([x.artist, x.date, x.start].filter(Boolean).join(' · '))+'</label>';}).join('')+'</fieldset><label class="full">'+esc(labels.note)+'<textarea name="note">'+esc(old.note||'')+'</textarea></label><label class="check full"><input type="checkbox" name="confirmOrange"'+(old.confirmOrange?' checked':'')+'>'+esc(labels.overlap)+'</label><button class="button primary">Envoyer ma réponse</button></form>';wireManagement();
+    c.innerHTML=(state.role==='admin'?uxButton('‹ Formulaire','forms'):'')+(!navigator.onLine?'<p class="notice">Ce formulaire se transmet en ligne avant le festival. Reconnecte-toi pour envoyer ta réponse.</p>':'')+'<form id="volunteerForm" class="form-grid"><h2 class="full">Mes disponibilités</h2>'+dates.map(function(date,i){var choice=(old.choices||[]).find(function(c){return c.date===date;})||{}, rows=slots.filter(function(s){return s.date===date;});return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend><label>'+esc(labels.first)+'<select name="first'+i+'">'+options(rows,choice.first,function(s){return s.name;})+'</select></label><label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(rows,choice.second,function(s){return s.name;})+'</select></label><label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label></fieldset>';}).join('')+'<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+activeRows(d,'concerts').map(function(x){return '<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).indexOf(x.id)>=0?' checked':'')+'><span>'+esc([x.artist, x.date, x.start].filter(Boolean).join(' · '))+'</span></label>';}).join('')+'</fieldset><label class="full" data-final-note>Un petit mot à nous laisser ?<textarea name="note">'+esc(formNote(old))+'</textarea></label><button class="button primary">Envoyer ma réponse</button></form>';wireManagement();
+    const box=document.createElement('fieldset');box.className='full';box.innerHTML='<legend>Tu souhaites travailler avec un autre bénévole ?</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label><div class="runner-partners">'+activeRows(d,'people').filter(q=>q.id!==p.id&&!['Absent','Désisté'].includes(q.status)).map(q=>'<label class="check"><input type="checkbox" name="partner" value="'+esc(q.id)+'" '+((old.partners||[]).includes(q.id)?'checked':'')+'><span>'+esc([q.firstName,q.lastName].filter(Boolean).join(' '))+'</span></label>').join('')+'</div><p>Nous tiendrons compte de ton souhait dans la mesure du possible.</p>';
+    $('#volunteerForm [data-final-note]').before(box);box.querySelector('[data-partner-search]').oninput=e=>{const q=e.target.value.toLocaleLowerCase('fr');box.querySelectorAll('.check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(q);});};
+    if(state.role!=='admin'&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
+      const token=String(d.config.year)+'/'+p.id;
+      if(state.formStarted!==token){state.startingForm=true;(state.testMode?Promise.resolve():Transport.mutate('formStart',{personId:p.id})).then(()=>{state.formStarted=token;}).catch(()=>{}).finally(()=>{state.startingForm=false;});}
+    }
+    if(state.role!=='admin'&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
   }
   function wireManagement() {
     function clicks(selector, fn) {Array.prototype.forEach.call(document.querySelectorAll(selector),function(b){b.onclick=function(){return fn(b);};});}
@@ -1595,7 +1635,12 @@
     var ts=$('#terrainShift');if(ts)ts.onchange=function(){state.terrainShift=ts.value;render();};
     var incident=$('#incidentForm');if(incident)incident.onsubmit=function(e){e.preventDefault();submitTask(incident.querySelector('button'),function(){return terrainAction('incident',{vehicleId:field(incident,'vehicleId'),type:field(incident,'type'),description:field(incident,'description')});});};
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
-    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(function(f){return f.personId===formPerson;})||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note'),confirmOrange:vf.elements.confirmOrange.checked});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(){notice('Réponse enregistrée.','success');});});};
+    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role!=='admin'){
+        const saved=result?.row;
+        if(saved && currentForm(saved,state.data,formPerson)){
+          state.data.forms=(state.data.forms||[]).filter(f=>!currentForm(f,state.data,formPerson)).concat(saved);
+        }
+        state.data.config.formReceived=true;saveLocal();go('home');}notice('Tes disponibilités ont bien été enregistrées. Nous te préviendrons dès que ton planning provisoire sera disponible !','success');});});};
   }
 
   function start() {
@@ -1746,7 +1791,7 @@
     else if(action==='config'){var aliases={annee:'year',nom_edition:'name',vehicules_prevus:'vehiclesPlanned',quota_min:'quotaMin',quota_max:'quotaMax',reserve_a:'reserveA',date_cloture:'closeAt',formulaire_ouvert:'formOpen',equipe_verifiee:'teamChecked',creneaux_verifies:'shiftsChecked',concerts_verifies:'concertsChecked'};Object.keys(p).forEach(function(k){d.config[aliases[k]||k]=p[k];});}
     else if(action==='formSettings'){Object.assign(d.config,{closeAt:p.closeAt,formOpen:p.formOpen,formQuestions:p.questions,formMailSubject:p.mailSubject,formMailBody:p.mailBody,formsChecked:false});}
     else if(action==='validateForms'){d.config.formsChecked=p.checked;}
-    else if(action==='formSubmit'||action==='adminFormSubmit'){row=put('forms',Object.assign({},p,{id:p.personId,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
+    else if(action==='formSubmit'||action==='adminFormSubmit'){if(action==='formSubmit'&&submittedForm(d,p.personId))throw Error('Ton formulaire a déjà été transmis.');row=put('forms',Object.assign({},p,{id:p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
     else if(action==='formStart'){row=put('forms',{id:p.personId,personId:p.personId,status:'En cours'});}
     else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:JSON.parse(JSON.stringify(d.assignments)),rotations:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
     else if(action==='useSimulation'){var sim=d.simulations.find(function(x){return x.id===p.id;});if(!sim)throw Error('Simulation absente.');d.assignments=simulationDraft(sim).map(function(x){return Object.assign({},x);});d.rotations=(sim.rotations||[]).slice();d.config.validated=false;}
@@ -1803,7 +1848,7 @@
   }
   function questionsPreview(d,p){
     var slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}),days=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
-    return '<p>Questions de l’application pour <b>'+esc([p.firstName,p.lastName].filter(Boolean).join(' ')||'un bénévole')+'</b>. Le mercredi dépend de sa fiche. Aperçu sans enregistrement.</p>'+days.map(function(date){var rows=slots.filter(function(s){return s.date===date;}).sort(function(a,b){return simShiftOrder(a)-simShiftOrder(b);});return '<fieldset><legend>'+esc(friendlyDay(date))+'</legend><p><b>Premier choix</b> et <b>Second choix</b></p><ul>'+rows.map(function(s){return '<li>'+esc(s.id+' · '+s.start+'–'+s.end)+'</li>';}).join('')+'</ul><p>☐ Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix</p></fieldset>';}).join('')+'<h3>Concerts souhaités (3 maximum)</h3><ul>'+activeRows(d,'concerts').map(function(x){return '<li>'+esc([x.artist, friendlyDay(x.date), x.start].filter(Boolean).join(' · '))+'</li>';}).join('')+'</ul><p><b>Note du formulaire</b> : texte libre</p><p>☐ J’accepte les chevauchements de concerts de 30 minutes maximum</p>';
+    return '<p>Questions de l’application pour <b>'+esc([p.firstName,p.lastName].filter(Boolean).join(' ')||'un bénévole')+'</b>. Le mercredi dépend de sa fiche. Aperçu sans enregistrement.</p>'+days.map(function(date){var rows=slots.filter(function(s){return s.date===date;}).sort(function(a,b){return simShiftOrder(a)-simShiftOrder(b);});return '<fieldset><legend>'+esc(friendlyDay(date))+'</legend><p><b>Premier choix</b> et <b>Second choix</b></p><ul>'+rows.map(function(s){return '<li>'+esc(s.id+' · '+s.start+'–'+s.end)+'</li>';}).join('')+'</ul><p>☐ Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix</p></fieldset>';}).join('')+'<h3>Concerts souhaités (3 maximum)</h3><ul>'+activeRows(d,'concerts').map(function(x){return '<li>'+esc([x.artist, friendlyDay(x.date), x.start].filter(Boolean).join(' · '))+'</li>';}).join('')+'</ul><p>Tu souhaites travailler avec un autre bénévole ?</p><p>Un petit mot à nous laisser ?</p>';
   }
   function addFormPreviews(c,d){
     var box=document.createElement('article');box.className='card';
