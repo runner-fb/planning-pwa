@@ -42,8 +42,14 @@ function runnerMemberView_(s,u,view) {
     view.config.runnerEnvois=(s.deliveries||[]).filter(j=>j.reviewPublication===pub?.id&&j.reviewPublication).map(j=>({personId:j.personId,kind:j.kind,status:j.status,at:j.sentAt||j.at}));
   }
   if(u.role==='benevole') {
-    const received=statistiquesReponsesSheet_(s).receivedIds.includes(String(u.id));
-    view.config.formReceived=received || s.forms.some(f=>runnerFormEdition_(f,s,u.id) && f.submittedAt);
+    const reply=runnerOwnSubmittedForm_(s,u.id);
+    view.config.formReceived=!!reply;
+    if(reply){
+      // L’historique de la feuille est exposé uniquement au bénévole concerné.
+      view.forms=[{...reply,id:reply.id||String(s.config.year)+'/'+u.id,version:reply.version||s.version}];
+      const used=new Set((reply.choices||[]).flatMap(c=>[c.first,c.second]));
+      if(!s.config.formOpen)view.config.formSlots=s.shifts.filter(sh=>used.has(sh.id)).map(sh=>({id:sh.id,date:sh.date,start:sh.start,end:sh.end,name:sh.name}));
+    }
   }
   return view;
 }
@@ -154,6 +160,13 @@ function runnerEditDraft_(s,u,d) {
   upsert_(s,'rotations',{...rotation,id:rotation?.id||Utilities.getUuid(),personId:person.id,shiftId:sh.id,start:begin,end,role:nextRole,vehicleId:vehicle?.id||''});
   invalidatePlanning_(s);s.config.phase='En cours de correction';
   return {ok:true};
+}
+function runnerOwnSubmittedForm_(s,id) {
+  const local=(s.forms||[]).find(f=>runnerFormEdition_(f,s,id) && (f.submittedAt || ['reçu','recu','validé','valide'].includes(String(f.status||'').trim().toLowerCase())));
+  if(local)return local;
+  if(!statistiquesReponsesSheet_(s).receivedIds.includes(String(id)))return null;
+  const historic=simulationDepuisReponsesSheet_(s).forms.find(f=>runnerFormEdition_(f,s,id) && (f.submittedAt || f.status==='Reçu'));
+  return historic || {personId:id,edition:s.config.year,status:'Reçu'};
 }
 function runnerFormEdition_(f,s,pid) {
   return f && !f.deleted && f.personId===pid && String(f.edition || s.runnerInitialEdition)===String(s.config.year);

@@ -428,3 +428,26 @@ table.codes td b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
 .runner-plan .me{background:#ffdf8a;color:#241900;border-radius:.25rem;padding:.1rem .25rem}
 .runner-plan details>summary{cursor:pointer;min-height:44px;align-content:center}
 .runner-sheet [hidden]{display:none}
+
+/* Garde la première ligne du libellé à côté de la case, même à 360 px. */
+.login-card label.check, #volunteerForm label.check {
+  display: grid;
+  grid-template-columns: 1.3rem minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+  min-height: 44px;
+  padding: .65rem .75rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+.login-card label.check input[type=checkbox], #volunteerForm label.check input[type=checkbox] {
+  width: 1.3rem;
+  height: 1.3rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+#volunteerForm label.check[hidden] { display: none; }
+.form-response-note { white-space: pre-wrap; overflow-wrap: anywhere; }

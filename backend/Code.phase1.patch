@@ -122,7 +122,7 @@
        assignments: [],
        rotations: [],
      }
-@@ -1615,7 +1639,6 @@
+@@ -1615,11 +1639,10 @@
  }
  
  function mutate_(s, u, action, d, op) {
@@ -130,6 +130,11 @@
    if (action === "formSettings") {
      role_(u,["admin"]);requireEditable_(s,"forms");
      const close=String(d.closeAt||"");if(!Number.isFinite(Date.parse(close)))throw Error("Date de clôture invalide");
+-    const labels={};for(const key of ["first","second","work","concerts","note","overlap"]){labels[key]=String((d.questions||{})[key]||"").trim();if(!labels[key]||labels[key].length>300)throw Error("Intitulé de question invalide");}
++    const labels={};for(const key of ["first","second","work","concerts"]){labels[key]=String((d.questions||{})[key]||"").trim();if(!labels[key]||labels[key].length>300)throw Error("Intitulé de question invalide");}
+     const subject=String(d.mailSubject||"").trim(),body=String(d.mailBody||"").trim();if(!subject||subject.length>200||!body||body.length>10000)throw Error("Mail invalide");
+     const next={...s.config,closeAt:close,formOpen:d.formOpen===true};if(next.formOpen)checkFormOpening_(s,next);
+     mettreAJourConfigEdition_({date_cloture:close,formulaire_ouvert:next.formOpen?"Oui":"Non"});
 @@ -1628,6 +1651,10 @@
    if (action === "validateForms") {role_(u,["admin"]);requireEditable_(s,"forms");s.config.formsChecked=d.checked===true;return {ok:true};}
    if (action === "syncReceivedVehicles") {role_(u,["admin"]);return importReceivedVehicles_(s);}
@@ -177,12 +182,13 @@
      s.config.formOpen = true;
      s.config.phase = "Formulaire ouvert";
      installReminder_();
-@@ -2396,11 +2414,12 @@
+@@ -2396,11 +2414,13 @@
      if (!s.config.formOpen || !Number.isFinite(Date.parse(s.config.closeAt)) || Date.now() >= Date.parse(s.config.closeAt))
        throw Error("Formulaire fermé");
      const personId = u.role === "benevole" ? u.id : d.personId || u.id;
 -    const f = s.forms.find((x) => x.personId === personId);
 +    const f = s.forms.find(x=>runnerFormEdition_(x,s,personId));
++    if(runnerOwnSubmittedForm_(s,personId))return {ok:true};
      return {
        row: upsert_(s, "forms", {
          ...f,
@@ -192,21 +198,29 @@
          personId,
          startedAt: f?.startedAt || now_(),
          status: f?.status || "En cours",
-@@ -2411,7 +2430,7 @@
+@@ -2410,8 +2430,10 @@
+   if (action === "formSubmit" || action === "adminFormSubmit") {
      if(action === "adminFormSubmit") {role_(u,["admin"]);requireEditable_(s,"forms");}
      role_(u, ["benevole", "referent", "admin"]);
-     const pid = u.role === "benevole" ? u.id : d.personId,
+-    const pid = u.role === "benevole" ? u.id : d.personId,
 -      old = s.forms.find((x) => x.personId === pid);
-+      old = s.forms.find(x=>runnerFormEdition_(x,s,pid));
++    const pid = action==="adminFormSubmit" ? d.personId : u.id;
++    const submitted=runnerOwnSubmittedForm_(s,pid);
++    if(action==="formSubmit" && submitted)throw Error("Ton formulaire a déjà été transmis. Tu peux consulter tes réponses et écrire à Anthony.");
++    const old=submitted || s.forms.find(x=>runnerFormEdition_(x,s,pid));
      const close = Date.parse(s.config.closeAt),
        grace =
          old &&
-@@ -2426,8 +2445,11 @@
+@@ -2425,9 +2447,14 @@
+     const p = s.people.find((x) => x.id === pid);
      if (!p) throw Error("Personne absente");
      const f = {
-       ...d,
+-      ...d,
 -      id: pid,
 -      personId: pid,
++      ...old,
++      choices:d.choices||[],concerts:d.concerts||[],missions:d.missions||old?.missions||[],
++      note:String(d.note||'').trim(),
 +      id: old?.id || String(s.config.year)+'/'+pid,
 +      edition:s.config.year,
 +      partners:runnerPartners_(s,d.partners,pid),
@@ -215,7 +229,7 @@
        status: "Reçu",
        submittedAt: now_(),
      };
-@@ -3395,7 +3417,7 @@
+@@ -3395,7 +3422,7 @@
        ".\n" +
        (code
          ? "Ton nouveau code personnel : " + code + "\n"
@@ -224,7 +238,7 @@
        "Le premier accès télécharge les données nécessaires au hors ligne.\nAndroid : menu du navigateur > Installer l’application.\niPhone : Safari > Partager > Sur l’écran d’accueil.";
    if (kind === "app")
      text += "\nTon espace opérationnel Beauregard est ouvert.";
-@@ -3408,7 +3430,7 @@
+@@ -3408,7 +3435,7 @@
      const report = { id: id + "-" + p.id, personId: p.id, kind, at: now_() };
      try {
        if (!p.email) throw Error("Adresse manquante");
@@ -233,7 +247,7 @@
          p.email,
          kind === "form"
            ? (s.config.formMailSubject||"Beauregard — formulaire ouvert")
-@@ -3467,7 +3489,7 @@
+@@ -3467,7 +3494,7 @@
        if (s.deliveries.some((r) => r.id === id && r.status === "Envoyé"))
          continue;
        try {
@@ -242,7 +256,7 @@
            p.email,
            "Beauregard — pense à ton formulaire",
            editionMail_(
-@@ -3718,7 +3740,7 @@
+@@ -3718,7 +3745,7 @@
          item.startedAt = now_();
          touch_(s, item);
          save_(s);
@@ -251,7 +265,7 @@
            to: item.to,
            subject: "Beauregard — planning V" + pub.number,
            body: mail.text,
-@@ -3763,8 +3785,7 @@
+@@ -3763,8 +3790,7 @@
  function checkFormOpening_(s, cfg) {
    if (!cfg.teamChecked || !cfg.shiftsChecked || !cfg.concertsChecked || !Number.isFinite(Date.parse(cfg.closeAt)) || Date.parse(cfg.closeAt) <= Date.now())
      throw Error("Vérifie équipe, créneaux, concerts et renseigne une clôture future avant ouverture");
@@ -261,7 +275,7 @@
  }
  
  /* Vérification en lecture seule : travaille sur une copie, ne sauvegarde rien. */
-@@ -3793,6 +3814,7 @@
+@@ -3793,6 +3819,7 @@
  // Import non destructif des réponses de REPONSES_FORMULAIRE pour la simulation.
  // Les formulaires enregistrés dans l'application restent inchangés.
  function simulationDepuisReponsesSheet_(s) {
@@ -269,7 +283,7 @@
    const sh = ss_().getSheetByName("REPONSES_FORMULAIRE");
    if (!sh || sh.getLastRow() < 2) return s;
    const data = sh.getDataRange().getDisplayValues();
-@@ -3804,8 +3826,10 @@
+@@ -3804,12 +3831,14 @@
    const accepted = new Set(["reçu","recu","validé","valide"]);
    const grouped = new Map();
    for (const row of data) {
@@ -281,7 +295,12 @@
      if (!accepted.has(get(row,"statut").toLowerCase())) continue;
      if (!s.people.some(p => String(p.id) === id && BG.active(p))) continue;
      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error("REPONSES_FORMULAIRE : date invalide pour " + id);
-@@ -3821,9 +3845,13 @@
+-    if (!grouped.has(id)) grouped.set(id, {id,personId:id,status:"Reçu",choices:[],concerts:[],partners:[],missions:[],confirmOrange:false,version:1});
++    if (!grouped.has(id)) grouped.set(id, {id,edition:s.config.year,personId:id,status:"Reçu",choices:[],concerts:[],partners:[],missions:[],confirmOrange:false,version:1});
+     const f = grouped.get(id);
+     if (f.choices.some(c => c.date === date)) throw Error("REPONSES_FORMULAIRE : doublon " + id + " / " + date);
+     f.choices.push({date,first:get(row,"choix_1"),second:get(row,"choix_2"),work:BG.yes(get(row,"contrainte_pro")),confirmWork:BG.yes(get(row,"confirmation_pro"))});
+@@ -3821,9 +3850,13 @@
      f.submittedAt = get(row,"envoi_formulaire") || f.submittedAt;
    }
    if (!grouped.size) return s;
@@ -296,7 +315,7 @@
    return {...s,forms};
  }
  
-@@ -3831,16 +3859,20 @@
+@@ -3831,16 +3864,20 @@
  function statistiquesReponsesSheet_(s) {
    const sh = ss_().getSheetByName("REPONSES_FORMULAIRE");
    if (!sh) throw Error("Feuille REPONSES_FORMULAIRE introuvable");
@@ -319,3 +338,16 @@
      const status = String(row[statusCol] || "").trim().toLowerCase();
      if (active.has(id) && ["reçu","recu","validé","valide"].includes(status)) received.add(id);
    }
+--- a/Domain.gs
++++ b/Domain.gs
+@@ -113,10 +113,6 @@
+           const v = concertConflict(s, c);
+           if (v.level === "red")
+             out.push(c.artist + " incompatible avec " + s.name);
+-          if (v.level === "orange" && !f.confirmOrange)
+-            out.push(
+-              "Confirme les chevauchements de concerts inférieurs ou égaux à 30 minutes",
+-            );
+         }
+     }
+     if (
