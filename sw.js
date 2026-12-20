@@ -3,7 +3,7 @@
  * jamais mise en cache. Le HTML est rafraîchi par le réseau et conservé
  * uniquement pour permettre un redémarrage hors ligne.
  */
-const SHELL = 'beauregard-v2-shell-30-disponibilites-releves';
+const SHELL = 'beauregard-v2-shell-31-connexion';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -18,11 +18,12 @@ const SHELL_FILES = [
   './js/terrain-state.js',
   './js/handover.js',
   './js/screens-handover.js',
-  './js/queue.js?v=20261014-terrain',
-  './js/transport.js',
+  './js/queue.js?v=connexion31',
+  './js/transport.js?v=connexion31',
+  './js/runner-entry.js',
   './js/screens-team.js',
   './js/screens-shifts.js',
-  './app.js?v=20261028-admin9',
+  './app.js?v=connexion31',
   './js/admin-ux.js?v=20261014-terrain',
   './assets/beauregard-2027.jpg',
 

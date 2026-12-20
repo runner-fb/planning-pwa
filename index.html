@@ -28,10 +28,12 @@
       <h1>Espace Runner</h1>
       <p class="muted">Connecte-toi pour retrouver ton espace.</p>
       <form id="loginForm">
-        <label for="accessCode">Code d’accès</label>
+        <label for="accessCode">Entre ton code</label>
         <input id="accessCode" name="accessCode" type="password" autocomplete="current-password" required>
-        <button class="button primary wide" type="submit">Entrer dans mon espace</button>
+        <label class="check"><input type="checkbox" id="rememberMe"><span>Se souvenir de moi pendant 30 jours</span></label>
+        <button class="button primary wide" type="submit">Se connecter</button>
       </form>
+      <button type="button" class="quiet-button" id="runnerForgot">Je n'ai pas de code ou je ne me souviens pas de mon code</button>
       <p id="loginError" class="form-error" role="alert"></p>
     </div>
     <section class="login-card vehicle-access"><h2>Contrôle véhicules</h2><p>Espace réservé aux contrôles véhicules. Entre le mot de passe sur la page suivante pour te connecter.</p><a class="button primary wide" href="https://runner-fb.github.io/beauregard-vehicules/?login=1">Accéder aux contrôles véhicules</a></section>
@@ -68,12 +70,13 @@
     <nav id="mobileNav" class="mobile-nav" aria-label="Navigation principale"></nav>
   </div>
 
+  <dialog id="runnerRecovery" aria-labelledby="runnerRecoveryTitle" class="runner-sheet"><form><h2 id="runnerRecoveryTitle">Obtenir mon code de connexion</h2><label>Renseigne l'adresse e-mail utilisée lors de ton inscription en tant que bénévole sur le site du festival Beauregard.<input name="email" type="email" autocomplete="email" required maxlength="254"></label><p role="alert"></p><button type="submit" class="button primary">Recevoir mon code</button><button type="button" data-close class="button secondary">Annuler</button></form></dialog>
   <div id="modalRoot"></div>
 
   <script src="./config.js"></script>
   <script src="./js/boot.js"></script>
-  <script src="./js/queue.js?v=20261014-terrain"></script>
-  <script src="./js/transport.js"></script>
+  <script src="./js/queue.js?v=connexion31"></script>
+  <script src="./js/transport.js?v=connexion31"></script>
   <script src="./js/screens-team.js"></script>
   <script src="./js/screens-shifts.js"></script>
   <script src="./js/admin-ux.js?v=20261014-terrain"></script>
@@ -81,6 +84,7 @@
   <script src="./js/terrain-state.js"></script>
   <script src="./js/handover.js"></script>
   <script src="./js/screens-handover.js"></script>
-  <script src="./app.js?v=20261028-admin9"></script>
+  <script src="./js/runner-entry.js"></script>
+  <script src="./app.js?v=connexion31"></script>
 </body>
 </html>

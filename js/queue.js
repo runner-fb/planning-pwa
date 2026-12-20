@@ -50,7 +50,7 @@
   /* Auteur de l'action : la session locale, jamais le code en clair. */
   function author() {
     try {
-      var raw = JSON.parse(localStorage.getItem("planning_v2_bundle") || "null");
+      var raw = JSON.parse((sessionStorage.getItem("runner_session_v3")?sessionStorage:localStorage).getItem("planning_v2_bundle") || "null");
       var u = (raw && raw.data && raw.data.user) || {};
       return { id: u.id || "", name: u.name || "", role: (raw && raw.role) || "" };
     } catch (e) {

@@ -112,15 +112,16 @@
   function hideBoot() { var b = $("#bootScreen"); if (b) b.classList.add("hidden"); }
   function showLogin() { var l = $("#loginScreen"); if (l) l.classList.remove("hidden"); }
 
+  function sessionStore(){return sessionStorage.getItem('runner_session_v3')?sessionStorage:localStorage;}
   function saveLocal() {
     if(state.testMode)return;
     try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 3, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
+      sessionStore().setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 4, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
     } catch (e) { throw new Error("Stockage local indisponible : les données ne sont pas garanties après fermeture."); }
   }
   function readLocal() {
     try {
-      var raw = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      var raw = JSON.parse(sessionStore().getItem(CACHE_KEY) || "null");
       return raw && raw.data ? raw : null;
     } catch (e) { return null; }
   }
@@ -1929,14 +1930,13 @@
       var err = $("#loginError");
       err.textContent = "Connexion…";
       if (BOOT && BOOT.start) BOOT.start();
-      Transport.login($("#accessCode").value, ($("#operatorName") || {}).value || "")
+      Transport.login($("#accessCode").value, ($("#operatorName") || {}).value || "", $("#rememberMe").checked)
         .then(function (out) {
           if (!out || !out.user) throw new Error("Réponse de connexion incomplète.");
           state.user = out.user;
           state.authRole = out.user.role || "benevole";state.role=state.authRole;
           err.textContent = "";
-          var cached=readLocal();
-          if(cached&&cached.data&&cached.data.user&&cached.data.user.id===state.user.id){state.data=cached.data;if(state.authRole==='admin'&&['admin','referent','benevole'].includes(cached.role))state.role=cached.role;state.version=cached.uiVersion===3?cached.version:0;state.lastSyncAt=cached.lastSyncAt||0;bootDone();start();refreshPending().then(function(){if(navigator.onLine)syncNow();}).catch(function(){});return null;}else{state.data=null;state.version=0;}
+          $("#accessCode").value="";state.version=0;state.data=null;
           return Transport.sync(state.version,state.authRole||state.role);
         })
         .then(function (bundle) {
@@ -1957,16 +1957,27 @@
     });
   }
 
-  window.logout = function () {
-    if(!canLeave())return;
-    if(state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
+  window.addEventListener('runner-session-ended',()=>endSession(true));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden && state.user){if(!Transport.token())endSession(true);else if(!state.testMode)syncNow();}});
+  setInterval(()=>{if(state.user&&!Transport.token())endSession(true);},15000);
+  window.addEventListener('storage',e=>{
+    if(e.key==='runner_session_v3' && state.user && !sessionStorage.getItem('runner_session_v3') && e.oldValue!==e.newValue)location.reload();
+  });
+  window.logout=()=>endSession(false);
+  function endSession(forced) {
+    if(!forced&&!canLeave())return;
+    if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
     clearTimeout(syncTimer);
+    clearTimeout(notice.t);
+    $('#noticeText').textContent='';
+    $('#appNotice').classList.add('hidden');
     state.testMode=false;demoBackup=null;state.adminVehicleView=false;
-    try { Transport.logout().catch(function () {}); } catch (e) {}
-    state.user = null; state.data = null; state.personId = "";
+    try { if(!forced)Transport.logout().catch(function () {}); } catch (e) {}
+    document.querySelectorAll('dialog[open]').forEach(x=>x.close());$('#modalRoot').replaceChildren();$('#pageContent').replaceChildren();$('#rememberMe').checked=false;state.pending=0;reliefPending=[];markClean();
+    state.user = null; state.data = null;state.version=0;state.authRole='';state.role=''; state.personId = "";
     state.shiftMode = ""; state.shiftId = ""; state.concertMode = ""; state.concertId = "";
-    state.open = "";state.planDay="";
-    try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+    state.open = "";state.planDay="";state.formStarted='';
+    try { localStorage.removeItem(CACHE_KEY);sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
     Transport.setToken("");
     state.syncError = "";
     var s = $("#appShell"); if (s) s.classList.add("hidden");
@@ -2059,26 +2070,18 @@
 
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(function () {});
 
-  try {
-    if (window.Transport && Transport.token()) {
-      var local = readLocal();
-      if (local) {
-        state.data = local.data;
-        state.authRole=local.authRole||(local.data.user||{}).role||local.role;state.role=local.role;
-        state.version = local.uiVersion===3?local.version:0;state.lastSyncAt=local.lastSyncAt||0;
-        state.user = { id: (local.data.user || {}).id, name: (local.data.user || {}).name, role: state.authRole };
-        bootSkip();
-        start();
-        refreshPending().then(function(){if(navigator.onLine)syncNow();}).catch(function(){});
-      } else {
-        bootSkip();
-        showLogin();
-      }
-    } else {
-      bootSkip();
-      showLogin();
-    }
+  async function restoreLogin(){
+    try {
+    await Transport.restoreLegacy();
+    const local=readLocal(),token=Transport.token();
+    if(token && navigator.onLine){
+      Transport.sync(0,'').then(bundle=>{if(Transport.token()!==token)return;state.data=mergeBundle(bundle);state.version=bundle.version;state.user=bundle.user;state.authRole=state.role=bundle.user.role;state.lastSyncAt=Date.now();saveLocal();bootDone();start();refreshPending().then(flushQueue);}).catch(e=>bootFail(e.message));
+    }else if(token && local?.uiVersion===4){
+      state.data=local.data;state.version=local.version;state.user=local.data.user;state.authRole=state.role=state.user.role;state.lastSyncAt=local.lastSyncAt;bootSkip();start();
+    }else{bootSkip();showLogin();}
   } catch (e) {
     bootFail(String(e.message || e));
   }
+  }
+  restoreLogin();
 })();

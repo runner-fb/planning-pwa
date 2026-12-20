@@ -1,8 +1,4 @@
-/* Beauregard V2 — transport unique GitHub ↔ Apps Script.
- * Reprend le mécanisme de la V1 : fetch GET, tous les paramètres dans l'URL,
- * réponse JSON via ContentService.MimeType.JSON côté serveur.
- * Aucun iframe, aucun postMessage, aucun POST expérimental.
- */
+/* API Runner — requêtes JSON dans le corps POST et sessions par navigateur. */
 (function (root) {
   "use strict";
 
@@ -19,21 +15,23 @@
     return String(cfg.API_URL || "").trim();
   }
 
-  function token_() {
-    try {
-      return root.localStorage.getItem(TOKEN_KEY) || "";
-    } catch (e) {
-      return "";
+  const SESSION='runner_session_v3';
+  function session_(){
+    for(const store of [sessionStorage,localStorage]){
+      try{
+        const entry=JSON.parse(store.getItem(SESSION)||'null');
+        if(entry && Date.parse(entry.expires)>Date.now())return entry;
+        if(entry){store.removeItem(SESSION);store.removeItem('planning_v2_bundle');}
+      }catch(e){}
     }
+    return null;
   }
-
-  function setToken_(value) {
-    try {
-      if (value) root.localStorage.setItem(TOKEN_KEY, value);
-      else root.localStorage.removeItem(TOKEN_KEY);
-    } catch (e) {}
+  function token_(){return (session_()||{}).token||'';}
+  function setToken_(value,expires,persist){
+    [sessionStorage,localStorage].forEach(store=>{store.removeItem(SESSION);store.removeItem(TOKEN_KEY);});
+    if(value){localStorage.removeItem('planning_v2_bundle');sessionStorage.removeItem('planning_v2_bundle');}
+    if(value)(persist?localStorage:sessionStorage).setItem(SESSION,JSON.stringify({token:value,expires}));
   }
-
   function uuid_() {
     if (root.crypto && root.crypto.randomUUID) {
       return root.crypto.randomUUID();
@@ -129,22 +127,7 @@
 
     var url = new URL(base);
 
-    url.searchParams.set("api", action);
-    url.searchParams.set("requestId", requestId);
-
-    if (!opts.public) {
-      url.searchParams.set("token", token_());
-    }
-
-    if (opts.opId) {
-      url.searchParams.set("opId", opts.opId);
-    }
-
-    url.searchParams.set(
-      "data",
-      JSON.stringify(data || {})
-    );
-
+    const request = {action,requestId,data:data||{},opId:opts.opId||'',token:opts.public?'':(opts.legacyToken||token_())};
     function attempt_(attempt) {
       var controller =
         root.AbortController &&
@@ -157,7 +140,9 @@
       }, opts.timeout || DEFAULT_TIMEOUT);
 
       return fetch(url.toString(), {
-        method: "GET",
+        method: "POST",
+        body: JSON.stringify(request),
+        headers: {"Content-Type":"text/plain;charset=UTF-8"},
         cache: "no-store",
         credentials: "omit",
         signal: controller
@@ -192,6 +177,8 @@
           }
 
           if (!out.ok) {
+            if(opts.legacyToken && /SESSION_EXPIRED|Accès désactivé/.test(out.error||'') && localStorage.getItem(TOKEN_KEY)===opts.legacyToken){localStorage.removeItem(TOKEN_KEY);localStorage.removeItem('planning_v2_bundle');}
+            if (!opts.public && /SESSION_EXPIRED|Accès désactivé/.test(out.error||"") && request.token===token_()) window.dispatchEvent(new Event("runner-session-ended"));
             throw new Error(
               out.error || "Erreur serveur"
             );
@@ -252,6 +239,18 @@
   root.Transport = {
     call: call_,
     token: token_,
+    session: session_,
+    restoreLegacy: async function(){
+      if(token_())return;
+      const previous=localStorage.getItem(TOKEN_KEY);
+      if(!previous || !navigator.onLine)return;
+      const info=await call_('runnerSession',{}, {legacyToken:previous});
+      if(localStorage.getItem(TOKEN_KEY)!==previous || token_())return;
+      if(Date.parse(info.expires)>Date.now()){
+        localStorage.setItem(SESSION,JSON.stringify({token:previous,expires:info.expires}));
+      }
+      localStorage.removeItem(TOKEN_KEY);
+    },
     setToken: setToken_,
     requestId: uuid_,
 
@@ -263,13 +262,14 @@
       );
     },
 
-    login: function (code, operator) {
+    login: function (code, operator, remember) {
       return call_(
         "login",
         {
           code: String(code || "")
             .trim(),
 
+          remember:remember===true,
           operator:
             operator || "",
         },
@@ -278,7 +278,7 @@
         }
       ).then(function (out) {
         if (out && out.token) {
-          setToken_(out.token);
+          setToken_(out.token,out.expires,remember===true);
         }
 
         return out;
