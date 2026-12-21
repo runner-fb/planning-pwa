@@ -58,7 +58,10 @@
     }
   }
 
+  // Un même téléphone peut enchaîner des actions avant le retour du réseau.
+  var lastEnqueuedAt=0;
   function enqueue(action) {
+    lastEnqueuedAt=Math.max(Date.now(),lastEnqueuedAt+1);
     var a = author();
     var row = {
       id: action.opId || uuid(),
@@ -72,7 +75,7 @@
       authorId: a.id,
       authorName: a.name,
       authorRole: a.role,
-      at: new Date().toISOString(),
+      at: new Date(lastEnqueuedAt).toISOString(),
       state: action.state || "pending",
       tries: 0,
       error: ""
@@ -88,7 +91,7 @@
         var c = r.result;
         if (c) { out.push(c.value); c.continue(); }
       };
-      return { get result() { return out; } };
+      return { get result() { return out.sort(function(a,b){return String(a.at||"").localeCompare(String(b.at||""));}); } };
     });
   }
 

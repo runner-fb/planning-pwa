@@ -3,32 +3,32 @@
  * jamais mise en cache. Le HTML est rafraîchi par le réseau et conservé
  * uniquement pour permettre un redémarrage hors ligne.
  */
-const SHELL = 'beauregard-v2-shell-31-connexion';
+const SHELL = 'beauregard-v2-shell-49-parcours';
 const SHELL_FILES = [
   './',
   './index.html',
-  './reception.html',
-  './style.css',
-  './base.css',
+  './reception.html','./planning.html',
+  './style.css','./style.css?v=1',
+  './base.css?v=borgar49',
   './theme.css',
   './themes/2027/theme.css?v=20261028-admin9',
   './config.js',
   './contact-photos.js',
   './js/boot.js',
   './js/terrain-state.js',
-  './js/handover.js',
-  './js/screens-handover.js',
-  './js/queue.js?v=connexion31',
-  './js/transport.js?v=connexion31',
-  './js/runner-entry.js',
+  './js/handover.js?v=borgar49',
+  './js/screens-handover.js?v=borgar49',
+  './js/queue.js?v=borgar49',
+  './js/transport.js?v=borgar49',
   './js/screens-team.js',
   './js/screens-shifts.js',
-  './app.js?v=connexion31',
-  './js/admin-ux.js?v=20261014-terrain',
+  './app.js?v=borgar49',
+  './js/admin-ux.js?v=borgar49',
   './assets/beauregard-2027.jpg',
 
-  './manifest.json',
-  './icon.svg'
+  './js/runner-entry.js?v=borgar49','./js/runner-operational.js?v=borgar49', './js/runner-planning.js?v=borgar49', './js/runner-planning-ui.js?v=borgar49',
+  './manifest.json?v=borgar49',
+  './icon-192.png','./icon-512.png','./icon-512-maskable.png','./icon.svg'
 ];
 
 self.addEventListener('install', (e) => {
@@ -77,6 +77,18 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
+  if(req.mode==='navigate'){
+    e.respondWith(caches.open(SHELL).then(async cache=>{
+      const key=url.pathname.endsWith('/')?'./index.html':url.pathname;
+      try{
+        const res=await fetch(req,{cache:'no-cache'});
+        if(res.ok)await cache.put(key,res.clone());
+        if(res.ok||res.status<500)return res;
+      }catch(e){}
+      return (await cache.match(key))||(await cache.match('./index.html'))||Response.error();
+    }));
+    return;
+  }
   // Coquille locale immédiate ; actualisation discrète pour la prochaine ouverture.
   e.respondWith(caches.open(SHELL).then(async cache => {
     const hit = await cache.match(req);
@@ -91,4 +103,15 @@ self.addEventListener('fetch', (e) => {
       return Response.error();
     }
   }));
+});
+
+self.addEventListener('push',event=>{
+  if(!event.data)return;
+  const data=event.data.json(),destination=data.destination==='messages'?'messages':'validation';
+  event.waitUntil(self.registration.showNotification(data.title||'Borgar',{icon:'./icon-192.png',tag:data.id,data:{destination},body:'Ouvre ton espace pour consulter les détails.'}));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const url=new URL('./',self.registration.scope);url.hash=event.notification.data?.destination==='messages'?'messages':'validation';
+  event.waitUntil(clients.openWindow(url.href));
 });

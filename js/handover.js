@@ -28,6 +28,15 @@ var RunnerHandover = (function () {
     if(now>=deadline)return {kind:'red',label:state.presence==='En retard'?'Retard dépassé':'Arrivée non confirmée'};
     if(state.presence==='En retard')return {kind:'orange',label:'Retard validé'};
     return now>=start-30*MIN?{kind:'orange',label:'Attendu · relève imminente'}:{kind:'neutral',label:'Prévu'};}
+  function unavailableAt(d,shift,id,at){
+    if(!shift||!id)return false;
+    const time=Math.max(at,period(shift)[0]);
+    return (d.arbitrations||[]).some(a=>{
+      if(!active(a)||a.status!=='Accepté'||a.personId!==id||a.shiftId!==shift.id||!a.absenceStart||!a.absenceEnd)return false;
+      const span=period({date:shift.date,start:a.absenceStart,end:a.absenceEnd});
+      return span[0]<=time && time<span[1];
+    });
+  }
   function unavailableDriver(d,shift,vehicle,at){
     if(!vehicle)return null;
     const time=Math.max(at,period(shift)[0]);
@@ -38,7 +47,7 @@ var RunnerHandover = (function () {
     if(scheduled.length!==1)return null;
     const state=personState(d,scheduled[0],shift.id,time);
     const person=(d.people||[]).find(p=>p.id===state.personId);
-    return ['Absent','En retard'].includes(state.presence)||person?.status==='Absent'?state:null;
+    return ['Absent','En retard'].includes(state.presence)||person?.status==='Absent'||unavailableAt(d,shift,state.personId,at)?state:null;
   }
   function vehicleHead(d,id){return id?ordered(d.terrain).filter(function(t){return t.kind==='relief'&&t.vehicleId===id;}).map(function(t){return t.id;}).slice(-1)[0]||'':'';}
   // Une proposition est réservée jusqu’à son remplacement ou à la prise de poste.
@@ -59,6 +68,12 @@ var RunnerHandover = (function () {
     const plan=ordered(d.terrain).filter(x=>x.kind==='reliefPlan'&&x.shiftId===p.shiftId&&(p.vehicleId?x.vehicleId===p.vehicleId:x.outgoingId===p.outgoingId)).at(-1);
     if(plan)e.plan=plan.id;
 [[p.correctOutgoing,p.fromShiftId||p.shiftId],[p.personId,p.shiftId],[p.outgoingId,p.fromShiftId],[p.incomingId,p.shiftId]].filter(function(x){return x[0]&&x[1];}).forEach(function(x){e[x[1]+'/'+x[0]]=(latest(d,x[0],x[1])||{}).id||'';});if(p.vehicleId)e['vehicle/'+p.vehicleId]=vehicleHead(d,p.vehicleId);return e;}
+  function reservedA(v,at){
+    if((v.letter||v.id)!=='A')return false;
+    const hour=Number(new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',hourCycle:'h23'})
+      .formatToParts(new Date(at)).find(part=>part.type==='hour').value);
+    return hour>=19&&hour<22;
+  }
   function prepare(d,u,p,op){
     if(!u||!['admin','referent'].includes(u.role))throw Error('Action réservée aux référents.');
     if(!p||!['arrival','late','absent','depart','handover','undo','startDuty','planReplacement'].includes(p.type))throw Error('Action de relève inconnue.');
@@ -67,9 +82,11 @@ var RunnerHandover = (function () {
     var target=(d.shifts||[]).find(function(s){return active(s)&&s.id===p.shiftId;});if(!target)throw Error('Créneau inconnu.');
     var span=period(target);if(at<span[0]-30*MIN||at>span[1]+6*60*MIN)throw Error('Cette action concerne uniquement la relève en temps réel.');
     var expected=expectations(d,p);if(p.expected?.plan!==expected.plan)throw Error('Le remplaçant prévu a changé.');Object.keys(expected).forEach(function(k){if(!p.expected||p.expected[k]!==expected[k])throw Error('Conflit de relève : état modifié sur un autre appareil. Actualise puis arbitre cette action.');});
-    function person(id,sid,external){var who=(d.people||[]).find(function(x){return active(x)&&x.id===id&&x.status!=='Désisté'&&x.status!=='Absent';});if(!who)throw Error('Personne absente ou indisponible.');if(!members(d,sid).includes(id)&&!external)throw Error('Personne non affectée à ce créneau.');return who;}
+    function person(id,sid,external){var who=(d.people||[]).find(function(x){return active(x)&&x.id===id&&x.status!=='Désisté'&&x.status!=='Inactif'&&x.status!=='Absent';});if(!who)throw Error('Personne absente ou indisponible.');if(!members(d,sid).includes(id)&&!external)throw Error('Personne non affectée à ce créneau.');return who;}
     function row(id,sid,next){var current=personState(d,id,sid,at);return Object.assign({id:op+'-'+id+'-'+sid,kind:'relief',personId:id,shiftId:sid,role:current.role,vehicleId:current.vehicleId,presence:current.presence,lateUntil:current.lateUntil,temporary:current.temporary,at:new Date(at).toISOString(),author:u.id,action:p.type,note:String(p.note||'').slice(0,1000),acknowledged:false,notificationId:op},next);}
     if(['handover','startDuty','planReplacement'].includes(p.type)&&reservedElsewhere(d,p))throw Error('Cette personne est déjà sélectionnée pour un autre véhicule.');
+    if(['handover','startDuty','planReplacement'].includes(p.type)&&unavailableAt(d,target,p.incomingId,at))
+      throw Error('Ce bénévole est indisponible à cette heure.');
     if(p.type==='planReplacement'){
       if(!p.note||!String(p.note).trim())throw Error('Indique le motif du remplacement.');
       const effectiveRows=prepare(d,u,{...p,type:p.fromShiftId?'handover':'startDuty'},op);
@@ -84,7 +101,7 @@ var RunnerHandover = (function () {
       return records.map(r=>Object.assign(row(r.personId,r.shiftId,{}),{undoId:r.id,undoGroup:p.undoGroup}));
     }
     function checkVehicle(v,who){
-      if(!v || !active(v) || v.sourceReturned || v.breakdownAlert)throw Error('Ce véhicule est hors service.');
+      if(!v || !active(v) || v.sourceReturned || v.breakdownAlert || (d.incidents||[]).some(i=>active(i)&&i.vehicleId===v.id&&i.type==='Panne'&&i.status!=='Clos'))throw Error('Ce véhicule est hors service.');
       if(who.forbidC3 && /C3/i.test(v.model||''))throw Error('Ce conducteur ne peut pas prendre la C3.');
       if(who.gearbox==='Automatique' && v.gearbox==='Manuelle')throw Error('Ce conducteur nécessite une boîte automatique.');
     }
@@ -94,17 +111,28 @@ var RunnerHandover = (function () {
       if(st.role!=='Conducteur'||st.vehicleId!==p.vehicleId||st.replacedBy||['Absent','Parti'].includes(st.presence))throw Error('Le conducteur sortant a changé. Actualise la relève.');
       return [row(p.correctOutgoing,sourceId,{vehicleId:'',role:'Disponible',lastRole:st.role,correctedOutgoing:true})];
     }
+    // Une présence sur un créneau terminé la veille reste dans l’historique.
+    function relevantShift(sh){
+      return active(sh) && (sh.id===p.fromShiftId || sh.id===p.shiftId ||
+        (period(sh)[1]>at && period(sh)[0]<span[1]));
+    }
+    if(p.type==='handover'||p.type==='startDuty'){
+      (d.shifts||[]).filter(relevantShift).forEach(function(sh){if(sh.id!==p.shiftId){var st=personState(d,p.incomingId,sh.id,at);if(st.presence==='Présent'&&st.role==='Conducteur'&&st.vehicleId)throw Error('L’arrivant conduit déjà un véhicule sur un autre créneau.');}});
+      if((d.assignments||[]).some(a=>active(a)&&a.personId===p.incomingId&&a.shiftId!==p.shiftId&&a.shiftId!==p.fromShiftId&&(d.shifts||[]).some(sh=>sh.id===a.shiftId&&period(sh)[0]<span[1]&&period(sh)[1]>span[0])))throw Error('Ce bénévole est prévu sur un autre créneau à la même heure.');
+    }
     if(p.type==='startDuty'){
       const pair=boundary(d,at),who=person(p.incomingId,p.shiftId,false),st=personState(d,who.id,p.shiftId,at);
       const incident=unavailableDriver(d,target,p.vehicleId,at);
       const cover=st.role==='Chargeur' && incident && incident.personId!==who.id && !['En retard','Absent','Parti'].includes(st.presence);
       const savedPlan=ordered(d.terrain).filter(r=>r.kind==='reliefPlan'&&r.shiftId===target.id&&r.vehicleId===p.vehicleId).at(-1);
       const reserved=savedPlan?.personId===who.id?savedPlan:null;
-      if(cover && !String(p.note||'').trim())throw Error('Indique le motif du remplacement.');
-      if(!pair || pair.to.id!==target.id || pair.from || (!cover && (st.role!=='Conducteur'||st.vehicleId!==p.vehicleId)) || ['Parti','Absent'].includes(st.presence))throw Error('Cette prise de poste ne correspond pas au premier créneau.');
+      if(cover && !reserved && !String(p.note||'').trim())throw Error('Indique le motif du remplacement.');
+      // Certaines rotations publiées indiquent le poste sans indiquer le véhicule.
+      // Seul le choix explicite du référent crée alors le lien sur le terrain.
+      const unlinked=st.role==='Conducteur' && !st.vehicleId && (reserved||String(p.note||'').trim());
+      if(!pair || pair.to.id!==target.id || pair.from || (!cover && !unlinked && (st.role!=='Conducteur'||st.vehicleId!==p.vehicleId)) || ['Parti','Absent'].includes(st.presence))throw Error('Cette prise de poste ne correspond pas au premier créneau.');
       const v=(d.vehicles||[]).find(x=>x.id===p.vehicleId);checkVehicle(v,who);
-      const hour=Number(new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',hourCycle:'h23',timeZone:'Europe/Paris'}).format(new Date(at)));
-      if(v.letter==='A' && hour>=19 && hour<22)throw Error('Véhicule A réservé entre 19 h et 22 h.');
+      if(reservedA(v,at))throw Error('Véhicule A réservé entre 19 h et 22 h.');
       if(ordered(d.terrain).some(x=>x.action==='startDuty'&&x.shiftId===target.id&&x.personId===who.id))throw Error('Prise de poste déjà validée.');
       if(members(d,target.id).some(id=>id!==who.id && !(cover && id===incident.personId) && personState(d,id,target.id,at).vehicleId===v.id && personState(d,id,target.id,at).role==='Conducteur'))throw Error('Plusieurs conducteurs sont prévus sur ce véhicule.');
       return [row(who.id,target.id,{presence:'Présent',lateUntil:'',role:'Conducteur',vehicleId:p.vehicleId,temporary:!!(cover||reserved?.temporary),coverFor:cover?incident.personId:reserved?.coverFor||'',previousRole:cover?st.role:reserved?.previousRole||'',arrivedAt:p.at})];
@@ -135,6 +163,11 @@ var RunnerHandover = (function () {
       checkVehicle((d.vehicles||[]).find(v=>v.id===p.vehicleId),outgoing);
       out=Object.assign({},out,{role:'Conducteur',vehicleId:p.vehicleId});
     }
+    if(p.vehicleId && out.role==='Conducteur' && !out.vehicleId){
+      if(members(d,source.id).some(id=>id!==p.outgoingId && id!==p.correctOutgoing &&
+        personState(d,id,source.id,at).vehicleId===p.vehicleId))throw Error('Un autre sortant est déjà prévu sur ce véhicule.');
+      checkVehicle((d.vehicles||[]).find(v=>v.id===p.vehicleId),outgoing);
+    }
     if(out.presence==='Absent')throw Error('Le sortant est signalé absent.');
     if(out.replacedBy)throw Error('Ce sortant a déjà été relevé.');
     if(inc.presence==='Parti'||inc.presence==='Absent')throw Error('L’arrivant est absent ou déjà parti.');
@@ -148,6 +181,7 @@ var RunnerHandover = (function () {
       inc.role==='Chargeur' && !['En retard','Absent','Parti'].includes(inc.presence);
     const holderEvent=handback && ordered(d.terrain).filter(r=>r.personId===p.outgoingId&&r.shiftId===target.id&&r.temporary&&r.coverFor).at(-1);
     const returning=holderEvent && holderEvent.coverFor===p.incomingId;
+    if(inc.presence==='En retard' && promoted && !returning)throw Error('Confirme son arrivée avant de lui attribuer le véhicule.');
     if(promoted&&!loaderCover&&!returning&&incoming.role!=='referent'&&at<span[0]+15*MIN)throw Error('Avant +15 minutes, seul un conducteur prévu ou un référent peut assurer cette conduite.');
     const priorPlan=ordered(d.terrain).filter(x=>x.kind==='reliefPlan'&&x.shiftId===p.shiftId&&x.outgoingId===p.outgoingId&&x.vehicleId===(p.vehicleId||'')).at(-1);
     if(p.type==='handover' && priorPlan && priorPlan.personId!==p.incomingId && !String(p.note||'').trim())throw Error('Le remplaçant prévu a changé.');
@@ -158,11 +192,9 @@ var RunnerHandover = (function () {
       if(out.vehicleId&&out.vehicleId!==p.vehicleId)throw Error('Le véhicule ne correspond pas au sortant.');
     }
     if(out.role==='Conducteur'){
-      var hour=Number(new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',hourCycle:'h23'}).format(new Date(at)));if(vehicle.letter==='A'&&hour>=19&&hour<22)throw Error('Véhicule A réservé entre 19 h et 22 h.');
-      (d.shifts||[]).filter(active).forEach(function(sh){members(d,sh.id).forEach(function(id){var st=personState(d,id,sh.id,at);if(!(id===p.correctOutgoing && sh.id===source.id)&&id!==p.outgoingId&&id!==p.incomingId&&st.vehicleId===p.vehicleId&&st.role==='Conducteur'&&st.presence==='Présent')throw Error('Ce véhicule est déjà conduit par une autre personne.');});});
+      if(reservedA(vehicle,at))throw Error('Véhicule A réservé entre 19 h et 22 h.');
+      (d.shifts||[]).filter(relevantShift).forEach(function(sh){members(d,sh.id).forEach(function(id){var st=personState(d,id,sh.id,at);if(!(id===p.correctOutgoing && sh.id===source.id)&&id!==p.outgoingId&&id!==p.incomingId&&st.vehicleId===p.vehicleId&&st.role==='Conducteur'&&st.presence==='Présent')throw Error('Ce véhicule est déjà conduit par une autre personne.');});});
     }
-    (d.shifts||[]).filter(active).forEach(function(sh){if(sh.id!==p.shiftId){var st=personState(d,p.incomingId,sh.id,at);if(st.presence==='Présent'&&st.role==='Conducteur'&&st.vehicleId)throw Error('L’arrivant conduit déjà un véhicule sur un autre créneau.');}});
-    if((d.assignments||[]).some(a=>active(a)&&a.personId===p.incomingId&&a.shiftId!==p.shiftId&&a.shiftId!==p.fromShiftId&&(d.shifts||[]).some(sh=>sh.id===a.shiftId&&period(sh)[0]<span[1]&&period(sh)[1]>span[0])))throw Error('Ce bénévole est prévu sur un autre créneau à la même heure.');
     var vehicleId=p.vehicleId||'';
     const savedCover=priorPlan?.personId===p.incomingId?priorPlan:null;
     const coverDetails={temporary:!returning && !!(p.external||promoted||savedCover?.temporary),coverFor:loaderCover?incident.personId:savedCover?.coverFor||'',previousRole:loaderCover?incomingPlan.role:savedCover?.previousRole||''};
@@ -189,6 +221,6 @@ var RunnerHandover = (function () {
     });
     return result;
   }
-  return {reservations:reservations,vehicleReliefs:vehicleReliefs,effective:effective,planned:planned,period:period,latest:latest,state:personState,members:members,boundary:boundary,colour:colour,expectations:expectations,prepare:prepare};
+  return {unavailableAt:unavailableAt,reservedA:reservedA,reservations:reservations,vehicleReliefs:vehicleReliefs,effective:effective,planned:planned,period:period,latest:latest,state:personState,members:members,boundary:boundary,colour:colour,expectations:expectations,prepare:prepare};
 })();
 if(typeof module==='object'&&module.exports)module.exports=RunnerHandover;

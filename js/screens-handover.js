@@ -36,11 +36,12 @@
       const assigned=done?done.personId:stopped&&departure.shiftId===to.id?'':plannedChange?plannedChange.personId:inc.length===1?inc[0].id:'', outgoing=done?.replaces || (stopped?departure.personId:plannedChange?.outgoingId || (out.length===1?out[0].id:''));
       const status=assigned&&H.state(d,assigned,to.id,now),colour=status&&H.colour(status,boundary,now);
       const declaredLate=status?.presence==='En retard';
-      const absent=status?.presence==='Absent'||people.get(assigned)?.status==='Absent';
+      const unavailable=H.unavailableAt(d,to,assigned,now);
+      const absent=unavailable||status?.presence==='Absent'||people.get(assigned)?.status==='Absent';
       const eta=declaredLate && Number.isFinite(Date.parse(status.lateUntil))?new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',hour:'2-digit',minute:'2-digit'}).format(new Date(status.lateUntil)):'';
       const delayLabel=declaredLate?'Entrant en retard'+(eta?' · '+eta:''):'Relève en retard';
       const late=!done && !absent && (declaredLate || colour && colour.kind==='red' && status.presence!=='Absent' || (!status && now>=boundary+15*60000));
-      const issue=v.active===false?'Véhicule HS':v.breakdownAlert?'Panne signalée':done?'':out.length>1||inc.length>1?'Double affectation':!assigned?'Entrant à affecter':from&&!outgoing?'Sortant à identifier':absent?'Entrant absent':late?delayLabel:out.some(x=>x.st.presence==='Absent')?'Sortant absent':'';
+      const issue=v.active===false?'Véhicule HS':v.breakdownAlert?'Panne signalée':done?'':H.reservedA(v,now)?'Réservé de 19 h à 22 h':out.length>1||inc.length>1?'Double affectation':!assigned?'Entrant à affecter':from&&!outgoing?'Sortant à identifier':unavailable?'Entrant indisponible':absent?'Entrant absent':late?delayLabel:out.some(x=>x.st.presence==='Absent')?'Sortant absent':'';
       return {v,originalOut:out.length===1?out[0].id:'',correctOutgoing:stopped?'':plannedChange?.correctOutgoing||'',out:outgoing,inc:assigned,done,late,issue,entrantIncident:!done && (absent||declaredLate),plannedChange,stopped,source:stopped&&departure.shiftId===to.id?to:from};
     }
     const items=vehicles.map(record), completed=items.filter(x=>x.done).length;
@@ -88,17 +89,20 @@
       else {
         if(x.stopped)body='<p><b>Véhicule à l’arrêt</b> · dernier départ : '+e(name(x.out))+'</p>';
         else if(source && x.v.id){
-          const options=outs.filter(m=>m.id!==id && !m.st.replacedBy && m.st.presence==='Présent' &&
+          const options=outs.filter(m=>m.id!==id && !m.st.replacedBy &&
+            (m.st.presence==='Présent' || (!car?.originalOut && !m.st.vehicleId && m.st.role==='Conducteur' && m.st.presence==='Attendu')) &&
             (!m.st.vehicleId||m.st.vehicleId===x.v.id) && !['Absent','Désisté'].includes(people.get(m.id)?.status) && people.get(m.id)?.active!==false && !items.some(r=>r.v.id!==x.v.id && (r.out===m.id || r.inc===m.id)));
-          body=select('Sortant','outgoing',x.out,options.map(m=>m.id));
+          body=select('Sortant','outgoing',x.out,options.map(m=>m.id),'Choisis la personne en poste');
+          if(!x.out)body+='<p>Identifie d’abord le conducteur en poste sur ce véhicule.</p>';
         }else body='<p>Sortant · '+e(source?name(x.out):'Premier créneau')+'</p>';
         const chargers=new Set(ins.filter(m=>m.st.role==='Chargeur').map(m=>m.id));
         const candidates=[...people.keys()].filter(pid=>pid!==id && (H.state(d,pid,to.id,now).presence!=='En retard' || pid===x.returningId) && canTake(x,pid));
+        if(!x.inc && !x.entrantIncident)candidates.sort((a,b)=>Number(ins.some(m=>m.id===b&&m.st.role==='Conducteur'))-Number(ins.some(m=>m.id===a&&m.st.role==='Conducteur')));
         if(x.entrantIncident)candidates.sort((a,b)=>Number(chargers.has(b))-Number(chargers.has(a)));
         body+=select('Entrant prévu','incoming',id,candidates,'Choisis une personne',pid=>name(pid)+(chargers.has(pid)?' · Chargeur':''));
         if(x.entrantIncident && id===car?.inc && !candidates.some(pid=>chargers.has(pid)))body+='<p>Aucun chargeur disponible pour ce véhicule.</p>';
       }
-      if(x.issue)body+='<p role="status">'+e(x.issue)+'</p>';
+      if(x.issue && (!changed || !['Entrant à affecter','Sortant à identifier'].includes(x.issue)))body+='<p role="status">'+e(x.issue)+'</p>';
       if(noteNeeded)body+='<label>Motif de la modification<textarea maxlength="1000" required></textarea></label>';
       if(!x.done && id && canTake(x,id))body+=button(H.state(d,id,to.id,now).presence==='En retard'?'Confirmer son arrivée et valider la relève':'Valider la relève','confirm',true);
       if(changed && id && canTake(x,id))body+=button('Enregistrer la relève prévue','plan');

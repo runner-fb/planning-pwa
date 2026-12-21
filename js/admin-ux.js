@@ -3,9 +3,9 @@
   'use strict';
   function active(d,k){return (d[k]||[]).filter(x=>!x.deleted&&x.active!==false);}
   function people(d){return active(d,'people').filter(p=>p.status!=='Désisté');}
-  function latest(d){return active(d,'publications').slice().sort((a,b)=>Number(b.number||0)-Number(a.number||0))[0];}
+  function latest(d){return active(d,'publications').filter(p=>!p.edition||String(p.edition)===String(d.config?.year)).slice().sort((a,b)=>Number(b.number||0)-Number(a.number||0))[0];}
   function signature(d){
-    return JSON.stringify(['assignments','rotations'].map(k=>active(d,k).map(x=>[x.personId,x.shiftId,x.missionId||'',x.role||'',x.start||'',x.end||''].join('|')).sort()));
+    return JSON.stringify(['assignments','rotations'].map(k=>active(d,k).map(x=>[x.personId,x.shiftId,x.missionId||'',x.role||'',x.vehicleId||'',x.start||'',x.end||''].join('|')).sort()));
   }
   function checkSignature(d){
     var clean=x=>Object.fromEntries(Object.entries(x).filter(([k])=>!['version','updatedAt','createdAt'].includes(k)));
