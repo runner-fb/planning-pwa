@@ -1666,6 +1666,7 @@
     if(location.hash==='#planning'){state.page='planning';state.reviewPage='mine';}
     if(location.hash==='#messages')state.page='messages';
     if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
+    resumeAfterUpdate();
     if(needsForm())state.page='form';
     nav();
     setTitle();
@@ -2157,6 +2158,10 @@
   function renderSyncStatus(c){
     if(state.testMode){c.innerHTML=card('Synchronisation','<p>Les données fictives restent sur cet écran de test.</p>');return;}
     c.innerHTML='<button type="button" class="button secondary" id="closeSyncDetails">‹ Fermer les détails</button>'+card('Version sur ce téléphone','<p>'+esc($('#mobileConnectionText').textContent)+'</p><p>Les horaires sont calculés avec l’horloge du téléphone. Après le premier téléchargement, seuls les changements sont demandés.</p><p id="offlineAvailability">Vérification des fichiers déjà présents…</p><button class="button primary" id="syncChanges">Synchroniser les changements</button>')+card('Actions à envoyer','<div id="pendingActions">Lecture du stockage local…</div><button class="button secondary" id="retryPending">Réessayer les actions bloquées</button>');
+    if(runnerBuild && 'serviceWorker' in navigator){
+      const box=$('#offlineAvailability');
+      box.insertAdjacentHTML('beforebegin','<p>Interface Borgar '+esc(runnerBuild.replace(/^borgar/,''))+'</p><button class="button secondary" type="button" id="checkRunnerUpdate">Vérifier les mises à jour</button><span id="buildStatus" role="status"></span>');
+    }
     $('#closeSyncDetails').onclick=function(){go(state.syncReturn||(state.role==='admin'?'dashboard':'home'));};
     $('#syncChanges').onclick=syncNow;
     var essential=['./index.html'].concat(Array.from(document.querySelectorAll('script[src],link[rel=stylesheet]')).map(function(x){return x.src||x.href;}));
@@ -2175,7 +2180,112 @@
   window.addEventListener("online", function () { syncNow(); });
   window.addEventListener("offline", function () { syncBadge(); });
 
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).catch(function () {});
+  // La page reste en mémoire pendant qu'un lot complet s'installe en arrière-plan.
+  const runnerBuild = new URL(document.currentScript?.src || location.href).searchParams.get('v') || '';
+  const updateReturnKey = 'runner-reprise-interface';
+  function resumeAfterUpdate(){
+    try {
+      const back = JSON.parse(sessionStorage.getItem(updateReturnKey) || 'null');
+      sessionStorage.removeItem(updateReturnKey);
+      if(!back || back.build!==runnerBuild || back.id!==state.user?.id || back.role!==state.role ||
+         Date.now()-back.time>600000 || !NAV[state.role]?.some(item=>item[1]===back.page)) return;
+      state.page=back.page;
+      if(back.page==='planning' && ['mine','general','review'].includes(back.tab)) state.reviewPage=back.tab;
+    } catch(_) {}
+  }
+  function setupRunnerUpdates(){
+    const banner=$('#runnerUpdate'), sw=navigator.serviceWorker;
+    if(!banner || !sw || !runnerBuild) return;
+    const hint=$('#updateHint'), apply=$('#applyUpdate');
+    let ready='', deferred='', checking=null, registration=null;
+    const status=text=>{const el=$('#buildStatus');if(el)el.textContent=text;};
+    function announce(build){
+      if(!build || build===runnerBuild){
+        ready='';banner.hidden=true;
+        return;
+      }
+      if(ready!==build)hint.textContent='';
+      ready=build;
+      banner.hidden=build===deferred;
+      status('Nouvelle version disponible.');
+    }
+    function readActive(){
+      const worker=sw.controller;
+      if(!worker)return;
+      const channel=new MessageChannel();
+      const close=()=>channel.port1.close();
+      const timer=setTimeout(close,4000);
+      channel.port1.onmessage=e=>{
+        clearTimeout(timer);close();
+        if(worker===sw.controller && typeof e.data==='string')announce(e.data);
+      };
+      try{worker.postMessage({type:'RUNNER_BUILD'},[channel.port2]);}catch(_){clearTimeout(timer);close();}
+    }
+    function watch(reg){
+      registration=reg;
+      readActive();
+      function installing(){
+        const worker=reg.installing;
+        if(!worker)return;
+        status('Téléchargement de la mise à jour…');
+        worker.addEventListener('statechange',()=>{
+          if(worker.state==='activated')readActive();
+          if(worker.state==='redundant' && !ready)status('Téléchargement interrompu. Ta version reste disponible.');
+        });
+      }
+      reg.addEventListener('updatefound',installing);
+      installing();
+    }
+    async function check(manual){
+      if(manual)deferred='';
+      if(ready)announce(ready);
+      readActive();
+      if(!navigator.onLine){if(manual)status('Hors ligne. Réessaie quand tu auras du réseau.');return;}
+      if(checking || document.hidden)return;
+      if(manual)status('Vérification en cours…');
+      checking=(async()=>{
+        try{
+          if(!registration)watch(await sw.register('./sw.js',{updateViaCache:'none'}));
+          else await registration.update();
+          if(manual && !registration.installing && !registration.waiting && !ready)status('Ton application est à jour.');
+          if(ready)announce(ready);
+        }catch(_){if(manual)status('Vérification impossible. Réessaie avec du réseau.');}
+        finally{checking=null;}
+      })();
+      return checking;
+    }
+    $('#deferUpdate').onclick=()=>{deferred=ready;banner.hidden=true;};
+    apply.onclick=()=>{
+      if(!ready || apply.disabled)return;
+      if(!navigator.onLine){hint.textContent='Reconnecte-toi puis réessaie.';return;}
+      if(state.testMode){hint.textContent='Quitte le mode test avant de mettre à jour.';return;}
+      if(unsaved || $('#accessCode')?.value){hint.textContent='Termine ta saisie avant de mettre à jour.';return;}
+      if(reliefPaused || document.querySelector('dialog[open], #modalRoot [role=dialog], .pub-ack-backdrop')){
+        hint.textContent='Termine l’action en cours puis réessaie.';return;
+      }
+      if(busyCount || writeBusy || syncFlight || state.syncing || !$('#bootScreen')?.classList.contains('hidden')){
+        hint.textContent='Un envoi est en cours. Réessaie dans un instant.';return;
+      }
+      // Le jeton, les réponses et la file hors ligne ne sont jamais effacés.
+      try {
+        if(state.user)sessionStorage.setItem(updateReturnKey,JSON.stringify({
+          id:state.user.id,role:state.role,page:state.page,tab:state.reviewPage,build:ready,time:Date.now()
+        }));
+      }catch(_){}
+      apply.disabled=true;
+      hint.textContent='Ouverture de la nouvelle version…';
+      location.reload();
+    };
+    sw.addEventListener('controllerchange',readActive);
+    window.addEventListener('online',()=>check(false));
+    window.addEventListener('pageshow',e=>{if(e.persisted)check(false);});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)check(false);});
+    document.addEventListener('click',e=>{if(e.target.closest('#checkRunnerUpdate'))check(true);});
+    setInterval(()=>{if(!document.hidden && navigator.onLine)check(false);},5*60*1000);
+    check(false);
+  }
+  setupRunnerUpdates();
+
 
   async function restoreLogin(){
     try {

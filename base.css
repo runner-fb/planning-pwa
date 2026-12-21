@@ -465,3 +465,22 @@ table.codes td b { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; 
   #pageContent select,#pageContent input:not([type=checkbox]){min-width:0;max-width:100%}
   #pageContent .organise-steps>*{white-space:normal;overflow-wrap:anywhere;min-width:0}
 }
+
+/* Le bandeau suit le haut de l'écran sans recouvrir la barre de navigation. */
+#runnerUpdate[hidden] {display:none!important}
+#runnerUpdate {
+  position:sticky;top:0;z-index:45;display:flex;align-items:center;justify-content:center;
+  gap:8px;flex-wrap:wrap;padding:calc(6px + env(safe-area-inset-top,0px)) 10px 6px;
+  color:#fff;background:#12332c;box-shadow:0 2px 6px #0002;font-size:14px;line-height:1.28
+}
+#runnerUpdate div {min-width:0;max-width:28rem;flex:0 1 auto;overflow-wrap:anywhere}
+#updateHint:not(:empty) {display:block;margin-top:3px;font-size:13px;font-weight:400}
+#runnerUpdate button {border:1px solid #ffffff8c;background:none;color:white;border-radius:10px;font:inherit;font-weight:700;min-height:44px;padding:5px 10px;cursor:pointer}
+#runnerUpdate #applyUpdate {background:#42f2ad;color:#101916;border-color:transparent}
+#runnerUpdate button:focus-visible {outline:3px solid white;outline-offset:2px}
+@media (max-width:530px) {
+  #runnerUpdate {gap:6px;padding-inline:8px;font-size:13px}
+  #runnerUpdate div {flex:1 1 98px}
+  #runnerUpdate button {padding-inline:7px}
+}
+@media print {#runnerUpdate {display:none!important}}

@@ -1,58 +1,65 @@
-/* Beauregard V2 — service worker.
- * Rôle : servir la coquille (CSS/JS) hors réseau. L'API Apps Script n'est
- * jamais mise en cache. Le HTML est rafraîchi par le réseau et conservé
- * uniquement pour permettre un redémarrage hors ligne.
- */
-const SHELL = 'beauregard-v2-shell-49-parcours';
+/* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
+ * ?v=borgar… dans index.html ensemble. Les données de travail et les photos
+ * sont indépendantes de ce cache d'interface. */
+const RELEASE = 'borgar49';
+const PREFIX = 'beauregard-v2-shell-';
+const SHELL = PREFIX + RELEASE.slice(6) + '-parcours';
 const SHELL_FILES = [
-  './',
   './index.html',
   './reception.html','./planning.html',
   './style.css','./style.css?v=1',
-  './base.css?v=borgar49',
+  './base.css?v=RELEASE',
   './theme.css',
   './themes/2027/theme.css?v=20261028-admin9',
   './config.js',
   './contact-photos.js',
   './js/boot.js',
   './js/terrain-state.js',
-  './js/handover.js?v=borgar49',
-  './js/screens-handover.js?v=borgar49',
-  './js/queue.js?v=borgar49',
-  './js/transport.js?v=borgar49',
+  './js/handover.js?v=RELEASE',
+  './js/screens-handover.js?v=RELEASE',
+  './js/queue.js?v=RELEASE',
+  './js/transport.js?v=RELEASE',
   './js/screens-team.js',
   './js/screens-shifts.js',
-  './app.js?v=borgar49',
-  './js/admin-ux.js?v=borgar49',
+  './app.js?v=RELEASE',
+  './js/admin-ux.js?v=RELEASE',
   './assets/beauregard-2027.jpg',
 
-  './js/runner-entry.js?v=borgar49','./js/runner-operational.js?v=borgar49', './js/runner-planning.js?v=borgar49', './js/runner-planning-ui.js?v=borgar49',
-  './manifest.json?v=borgar49',
+  './js/runner-entry.js?v=RELEASE','./js/runner-operational.js?v=RELEASE', './js/runner-planning.js?v=RELEASE', './js/runner-planning-ui.js?v=RELEASE',
+  './manifest.json?v=RELEASE',
   './icon-192.png','./icon-512.png','./icon-512-maskable.png','./icon.svg'
-];
+].map(path => path.replace('?v=RELEASE', '?v=' + RELEASE));
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches
-      .open(SHELL)
-      .then((c) => Promise.all(SHELL_FILES.map((f) => c.add(f).catch(() => {}))))
-      .then(() => self.skipWaiting())
-  );
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    // Un serveur en cours de publication ou une coupure ne doivent pas
+    // remplacer une application complète par un téléchargement partiel.
+    const html = await fetch('./index.html', { cache:'reload' });
+    if (!html.ok || !(await html.clone().text()).includes('src="./app.js?v=' + RELEASE + '"')) {
+      throw Error('Publication encore incomplète');
+    }
+    const assets = SHELL_FILES.filter(file=>file!=='./index.html');
+    await cache.addAll(assets.map(file=>new Request(file,{cache:'reload'})));
+    await cache.put('./index.html',html);
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k.startsWith('beauregard-') && k !== SHELL)
-            .map((k) => caches.delete(k))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter(key => key.startsWith(PREFIX) && key !== SHELL);
+    await Promise.all(old.map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+// Une page déjà ouverte reste utilisable. Seul l'utilisateur la recharge.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'RUNNER_BUILD' && event.ports[0]) {
+    event.ports[0].postMessage(RELEASE);
+  }
 });
 
 self.addEventListener('fetch', (e) => {
@@ -77,31 +84,34 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  if(req.mode==='navigate'){
-    e.respondWith(caches.open(SHELL).then(async cache=>{
-      const key=url.pathname.endsWith('/')?'./index.html':url.pathname;
-      try{
-        const res=await fetch(req,{cache:'no-cache'});
-        if(res.ok)await cache.put(key,res.clone());
-        if(res.ok||res.status<500)return res;
-      }catch(e){}
-      return (await cache.match(key))||(await cache.match('./index.html'))||Response.error();
+  if(!url.href.startsWith(self.registration.scope)) return;
+
+  // Pour l'application installée, HTML et scripts proviennent du même lot.
+  // Les liens directs et les paramètres de l'URL restent intacts.
+  const path = url.pathname.slice(new URL(self.registration.scope).pathname.length);
+  const entry = req.mode==='navigate' && (path==='' || path==='index.html');
+  if (entry || SHELL_FILES.includes('./'+path+url.search)) {
+    e.respondWith(caches.open(SHELL).then(async cache => {
+      const match = await cache.match(entry?'./index.html':req);
+      return match || fetch(req,{cache:'reload'});
     }));
     return;
   }
-  // Coquille locale immédiate ; actualisation discrète pour la prochaine ouverture.
+  if (req.mode==='navigate') {
+    e.respondWith(fetch(req,{cache:'no-cache'}).catch(async () => {
+      const cache = await caches.open(SHELL);
+      return (await cache.match(url.pathname)) || (await cache.match('./index.html')) || Response.error();
+    }));
+    return;
+  }
+  // Ne pas mémoriser les réponses d'API ni les requêtes inconnues.
+  if(req.destination!=='image') return;
   e.respondWith(caches.open(SHELL).then(async cache => {
     const hit = await cache.match(req);
-    const update = fetch(req).then(async response => {
-      if(response.ok) await cache.put(req,response.clone());
-      return response;
-    });
-    e.waitUntil(update.catch(()=>{}));
     if(hit) return hit;
-    try{return await update;}catch(error){
-      if(req.mode==='navigate')return (await cache.match('./index.html')) || Response.error();
-      return Response.error();
-    }
+    const res = await fetch(req);
+    if(res.ok) await cache.put(req,res.clone()).catch(()=>{});
+    return res;
   }));
 });
 
