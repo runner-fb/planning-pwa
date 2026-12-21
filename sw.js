@@ -1,9 +1,9 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
- * ?v=borgar… dans index.html ensemble. Les données de travail et les photos
+ * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'borgar49';
+const RELEASE = 'beauregard50';
 const PREFIX = 'beauregard-v2-shell-';
-const SHELL = PREFIX + RELEASE.slice(6) + '-parcours';
+const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
   './index.html',
   './reception.html','./planning.html',
@@ -118,7 +118,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push',event=>{
   if(!event.data)return;
   const data=event.data.json(),destination=data.destination==='messages'?'messages':'validation';
-  event.waitUntil(self.registration.showNotification(data.title||'Borgar',{icon:'./icon-192.png',tag:data.id,data:{destination},body:'Ouvre ton espace pour consulter les détails.'}));
+  event.waitUntil(self.registration.showNotification(data.title||'Beauregard',{icon:'./icon-192.png',tag:data.id,data:{destination},body:'Ouvre ton espace pour consulter les détails.'}));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();

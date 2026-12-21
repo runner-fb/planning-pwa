@@ -589,10 +589,10 @@ function runnerReviewJobs_(s) {
     const p=s.people.find(x=>x.id===job.personId),pub=s.publications.find(x=>x.id===job.reviewPublication),review=current.reviews&&current.reviews[job.personId];
     if(!runnerAccessAllowed_(s,p) || !pub || !review || (job.kind==='relance' && review.sentAt) || (pub.reviews[job.personId]||{}).publicationId!==review.publicationId){job.status='Dépassé';continue;}
     const reminder=job.kind==='relance',stage=pub.mode==='draft'?'provisoire':'définitif',change=pub.changeType==='correction';
-    const subject=reminder?'Pense à valider ton planning Borgar':change?'Ton planning Borgar a été modifié':'Ton planning '+stage+' Borgar est disponible !';
+    const subject=reminder?'Pense à valider ton planning Beauregard':change?'Ton planning Beauregard a été modifié':'Ton planning '+stage+' Beauregard est disponible !';
     const body='Salut '+p.firstName+' !\n\n'+(reminder?'Il reste des journées à examiner.':change?'Consulte ton ancienne et ta nouvelle affectation.':stage==='provisoire'?'Ton planning provisoire est disponible. Découvre ton équipe et vérifie tes créneaux.':'Ton planning définitif est disponible. Même si tu as validé le provisoire, vérifie cette nouvelle version.')+
       '\nPour chaque journée, valide tes créneaux ou signale une difficulté.'+(pub.deadline?'\nMerci de répondre avant le '+Utilities.formatDate(new Date(pub.deadline),'Europe/Paris','dd/MM/yyyy à HH:mm')+'.':'')+
-      '\n\n'+s.config.appUrl.split('#')[0]+'#validation\n\nÀ très bientôt sur le festival !\nL’équipe Borgar';
+      '\n\n'+s.config.appUrl.split('#')[0]+'#validation\n\nÀ très bientôt sur le festival !\nL’équipe Beauregard';
     if(!runnerCanMail_(p.email) || s.people.filter(x=>runnerEnabled_(x)&&runnerAddress_(x.email)===runnerAddress_(p.email)).length!==1){job.status='Envoi bloqué';touch_(s,job);continue;}
     if(MailApp.getRemainingDailyQuota()<1){job.status='À réessayer';job.retryAt=new Date(now+3600000).toISOString();break;}
     job.status='En cours';job.startedAt=now_();touch_(s,job);save_(s);

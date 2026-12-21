@@ -2160,7 +2160,7 @@
     c.innerHTML='<button type="button" class="button secondary" id="closeSyncDetails">‹ Fermer les détails</button>'+card('Version sur ce téléphone','<p>'+esc($('#mobileConnectionText').textContent)+'</p><p>Les horaires sont calculés avec l’horloge du téléphone. Après le premier téléchargement, seuls les changements sont demandés.</p><p id="offlineAvailability">Vérification des fichiers déjà présents…</p><button class="button primary" id="syncChanges">Synchroniser les changements</button>')+card('Actions à envoyer','<div id="pendingActions">Lecture du stockage local…</div><button class="button secondary" id="retryPending">Réessayer les actions bloquées</button>');
     if(runnerBuild && 'serviceWorker' in navigator){
       const box=$('#offlineAvailability');
-      box.insertAdjacentHTML('beforebegin','<p>Interface Borgar '+esc(runnerBuild.replace(/^borgar/,''))+'</p><button class="button secondary" type="button" id="checkRunnerUpdate">Vérifier les mises à jour</button><span id="buildStatus" role="status"></span>');
+      box.insertAdjacentHTML('beforebegin','<p>Interface Beauregard '+esc(runnerBuild.replace(/^beauregard/,''))+'</p><button class="button secondary" type="button" id="checkRunnerUpdate">Vérifier les mises à jour</button><span id="buildStatus" role="status"></span>');
     }
     $('#closeSyncDetails').onclick=function(){go(state.syncReturn||(state.role==='admin'?'dashboard':'home'));};
     $('#syncChanges').onclick=syncNow;

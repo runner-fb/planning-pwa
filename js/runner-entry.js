@@ -24,7 +24,7 @@
   if(!standalone() && !Transport.token()){
     let seen=false;try{seen=localStorage.getItem('runner-install-seen')==='1';}catch(e){}
     if(!seen){
-      guide.textContent=/FBAN|FBAV|Instagram|; wv\)|GSA\//i.test(ua)?'Ouvre le menu de ta messagerie, puis choisis « Ouvrir dans le navigateur ».':ios?'Dans Safari, touche Partager puis « Sur l’écran d’accueil ». Si cette option manque, ouvre ce lien dans Safari.':/Android/i.test(ua)?'Dans le menu de ton navigateur, choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».':'Tu peux utiliser Borgar directement dans ton navigateur.';
+      guide.textContent=/FBAN|FBAV|Instagram|; wv\)|GSA\//i.test(ua)?'Ouvre le menu de ta messagerie, puis choisis « Ouvrir dans le navigateur ».':ios?'Dans Safari, touche Partager puis « Sur l’écran d’accueil ». Si cette option manque, ouvre ce lien dans Safari.':/Android/i.test(ua)?'Dans le menu de ton navigateur, choisis « Installer l’application » ou « Ajouter à l’écran d’accueil ».':'Tu peux utiliser Beauregard directement dans ton navigateur.';
       install.showModal();
     }
   }
