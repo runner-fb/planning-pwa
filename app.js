@@ -113,11 +113,13 @@
   function hideBoot() { var b = $("#bootScreen"); if (b) b.classList.add("hidden"); }
   function showLogin() { var l = $("#loginScreen"); if (l) l.classList.remove("hidden"); }
 
-  function sessionStore(){return localStorage.getItem('runner_session_v3')?localStorage:sessionStorage;}
+  function sessionStore(){
+    return !sessionStorage.getItem('runner_session_v3') && localStorage.getItem('runner_session_v3') ? localStorage : sessionStorage;
+  }
   function saveLocal() {
     if(state.testMode)return;
     try {
-      sessionStore().setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 4, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
+      sessionStore().setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), uiVersion: 4, sessionExpires: Transport.session?.()?.expires, version: state.version, lastSyncAt: state.lastSyncAt, role: state.role, authRole: state.authRole || state.role, data: state.data }));
     } catch (e) { throw new Error("Stockage local indisponible : les données ne sont pas garanties après fermeture."); }
   }
   function readLocal() {
@@ -389,6 +391,7 @@
     if(reliefCleanup){reliefCleanup();reliefCleanup=null;}
     renderPage();
     renderedView=key;
+    saveScreen();
     if(memory)document.querySelectorAll('#pageContent details').forEach(function(el,i){if(memory.open[i]!==undefined)el.open=memory.open[i];});
     requestAnimationFrame(function(){if(renderedView===key)window.scrollTo(0,memory?memory.y:0);});
     if(window.RunnerPhotos)RunnerPhotos.mount();
@@ -1653,7 +1656,56 @@
         state.data.config.formReceived=true;saveLocal();go(location.hash==='#validation'?'planning':location.hash==='#messages'?'messages':'home');}notice('Tes disponibilités ont bien été enregistrées. Nous te préviendrons dès que ton planning provisoire sera disponible !','success');});});};
   }
 
-  function start() {
+  // Uniquement des repères de navigation. Aucun champ saisi ou panneau de confirmation.
+  const resumeKey='runner-screen-v1';
+  function allowedScreen(role,page){
+    return page==='syncstatus' || NAV[role]?.some(link=>link[1]===page) ||
+      NAV_MOBILE[role]?.some(link=>link[1]===page);
+  }
+  function saveScreen(){
+    if(!state.user || !state.data || state.testMode || !allowedScreen(state.role,state.page))return;
+    try{
+      const session=Transport.session?.();
+      if(!session || state.sessionExpires!==session.expires)return;
+      const view={
+        id:state.user.id,expires:session.expires,edition:String(state.data.config.year),
+        auth:state.authRole,role:state.role,page:state.page,tab:state.reviewPage||'mine',
+        fleet:!!state.adminVehicleView,day:state.planDay||''
+      };
+      sessionStore().setItem(resumeKey,JSON.stringify(view));
+    }catch(_){}
+  }
+  function resumeScreen(){
+    try{
+      const back=JSON.parse(sessionStore().getItem(resumeKey)||'null');
+      if(!back || back.expires!==state.sessionExpires || back.id!==state.user.id ||
+          back.edition!==String(state.data.config.year) || back.auth!==state.authRole)return;
+      const role=back.role;
+      if(role!==state.authRole && !(state.authRole==='admin' && ['referent','benevole'].includes(role)))return;
+      if(!allowedScreen(role,back.page))return;
+      state.role=role;
+      state.adminVehicleView=!!(role==='admin' && back.fleet && back.page==='vehicles');
+      state.page=back.page;
+      if(state.page==='planning'){
+        if(['mine','all','review'].includes(back.tab) ||
+            (back.tab==='track' && ['admin','referent'].includes(role)) ||
+            (back.tab==='work' && role==='admin'))state.reviewPage=back.tab;
+        if((state.data.shifts||[]).some(x=>x.date===back.day))state.planDay=back.day;
+      }
+    }catch(_){}
+  }
+  window.addEventListener('pagehide',saveScreen);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveScreen();});
+  function start(resume) {
+    state.sessionExpires=Transport.session?.()?.expires;
+    state.page=state.role==='admin'?'dashboard':'home';
+    if(resume)resumeScreen();
+    resumeAfterUpdate();
+    // Une invitation, une notification ou le formulaire obligatoire est prioritaire.
+    if(location.hash==='#planning'){state.page='planning';state.reviewPage='mine';}
+    if(location.hash==='#messages')state.page='messages';
+    if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
+    if(needsForm())state.page='form';
     hideBoot();
     var l = $("#loginScreen"); if (l) l.classList.add("hidden");
     var s = $("#appShell"); if (s) s.classList.remove("hidden");
@@ -1661,13 +1713,6 @@
     var ul = $("#userLabel"); if (ul) ul.textContent = (state.user && state.user.name) || "Mon espace";
     var ua = $("#userAvatar");
     if (ua) ua.textContent = String((state.user && state.user.name) || "B").trim().slice(0, 1).toUpperCase();
-    if (state.role === "admin") state.page = "dashboard";
-    else state.page = "home";
-    if(location.hash==='#planning'){state.page='planning';state.reviewPage='mine';}
-    if(location.hash==='#messages')state.page='messages';
-    if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
-    resumeAfterUpdate();
-    if(needsForm())state.page='form';
     nav();
     setTitle();
     render();
@@ -1951,7 +1996,7 @@
   function renderPlanning(c,d){
     if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
     RunnerPlanningUI.mount(c,d,{esc,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'mine',filter:state.reviewFilter,
-      setFilter:f=>state.reviewFilter=f,setPage:p=>state.reviewPage=p,day:friendlyDay,dialog:runnerDialog,
+      setFilter:f=>state.reviewFilter=f,setPage:p=>{state.reviewPage=p;saveScreen();},day:friendlyDay,dialog:runnerDialog,
       openOnce:(id,fn)=>{if(state.openingReview===id)return;state.openingReview=id;fn().catch(e=>notice(e.message,'error')).finally(()=>{state.openingReview='';});},
       management:host=>{
         const pub=RunnerPlanning.latest(d),box=document.createElement('section');box.className='card';
@@ -2075,6 +2120,9 @@
     if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
     clearTimeout(syncTimer);
     clearTimeout(notice.t);
+    state.sessionExpires=null;
+    viewMemory={};renderedView='';
+    try{sessionStorage.removeItem(updateReturnKey);sessionStore().removeItem(resumeKey);}catch(_){}
     $('#noticeText').textContent='';
     $('#appNotice').classList.add('hidden');
     state.testMode=false;demoBackup=null;state.adminVehicleView=false;
@@ -2113,16 +2161,30 @@
     if(syncFlight)return syncFlight;
     if (!state.user || !state.role || !navigator.onLine) {syncBadge();return Promise.resolve();}
     clearTimeout(syncTimer);state.syncing=true;syncBadge();
-    var userId=state.user.id;
+    var userId=state.user.id, syncToken=Transport.token();
     syncFlight=Promise.resolve().then(function(){return Queue.flush();}).then(function(result){
       if(result&&result.networkError)throw Error('Réseau instable : envois conservés, nouvelle tentative différée.');
-      if(!state.user||state.user.id!==userId)throw Error('Session modifiée.');
+      if(!state.user||state.user.id!==userId||Transport.token()!==syncToken)throw Error('Session modifiée.');
       return Transport.sync(state.version,state.authRole||state.role);
     }).then(function(bundle){return Queue.list().then(function(rows){return {bundle:bundle,rows:rows};});}).then(function(packet){
       var bundle=packet.bundle;
-      if(!state.user||state.user.id!==userId||state.testMode)return;
+      if(!state.user||state.user.id!==userId||state.testMode||Transport.token()!==syncToken)return;
+      if(bundle.user && bundle.user.id!==userId){endSession(true);return;}
+      const roleChange=bundle.user?.role && bundle.user.role!==state.authRole;
+      const nextEdition=bundle.config?.year && String(bundle.config.year)!==String(state.data.config.year);
+      if(roleChange||nextEdition){
+        // Ne pas réutiliser une sélection ou des informations privées de l'ancien espace.
+        document.querySelectorAll('dialog[open]').forEach(x=>x.close());
+        $('#modalRoot').replaceChildren();closeNavDrawer();markClean();
+        viewMemory={};renderedView='';state.adminVehicleView=false;
+        state.reviewPage=state.reviewFilter=state.personId=state.vehicleId=state.planDay=state.editFormPerson='';
+        state.shiftMode=state.concertMode=state.open='';reliefPaused=false;
+        state.user=bundle.user;state.authRole=state.role=bundle.user.role;
+        state.data=mergeBundle(bundle);state.version=bundle.version;state.lastSyncAt=Date.now();
+        saveLocal();start();return;
+      }
       var previous={data:state.data,version:state.version,at:state.lastSyncAt};
-      state.data=mergeBundle(bundle);
+      state.data=mergeBundle(bundle);state.user=state.data.user;
       packet.rows.filter(function(r){return r.authorId===userId&&(r.state==='pending'||r.state==='blocked');}).forEach(function(r){
         if(!r.collection)return;
         if(r.action==='remove')state.data[r.collection]=(state.data[r.collection]||[]).filter(function(x){return x.id!==r.entityId;});
@@ -2135,7 +2197,7 @@
       return refreshPending();
     }).then(function(){
       state.syncing=false;syncFlight=null;syncBadge();
-      if(state.user&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
+      if(state.user&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||state.page==='form'&&state.data.config.formReceived||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
       if(state.retryablePending&&navigator.onLine)syncTimer=setTimeout(syncNow,retryDelay);
     },function(e){state.syncing=false;syncFlight=null;state.syncError=String(e.message||e);syncBadge();});
     return syncFlight;
@@ -2190,7 +2252,7 @@
       if(!back || back.build!==runnerBuild || back.id!==state.user?.id || back.role!==state.role ||
          Date.now()-back.time>600000 || !NAV[state.role]?.some(item=>item[1]===back.page)) return;
       state.page=back.page;
-      if(back.page==='planning' && ['mine','general','review'].includes(back.tab)) state.reviewPage=back.tab;
+      if(back.page==='planning' && ['mine','all','review'].includes(back.tab)) state.reviewPage=back.tab;
     } catch(_) {}
   }
   function setupRunnerUpdates(){
@@ -2289,20 +2351,32 @@
 
   async function restoreLogin(){
     try {
-    await Transport.restoreLegacy();
-    const local=readLocal(),token=Transport.token();
-    if(token && navigator.onLine){
-      Transport.sync(0,'').then(bundle=>{if(Transport.token()!==token)return;state.data=mergeBundle(bundle);state.version=bundle.version;state.user=bundle.user;state.authRole=state.role=bundle.user.role;state.lastSyncAt=Date.now();saveLocal();bootDone();start();refreshPending().then(()=>{if(state.retryablePending)syncNow();}).catch(()=>{});}).catch(e=>bootFail(e.message));
-    }else if(token && local?.uiVersion===4){
-      state.data=local.data;state.version=local.version;state.user=local.data.user;state.authRole=state.role=state.user.role;state.lastSyncAt=local.lastSyncAt;
-      // Restaure les décisions terrain de ce compte avant d'afficher le tableau.
-      await refreshPending().catch(()=>{});
-      if(Transport.token()!==token)return;
-      bootSkip();start();
-    }else{bootSkip();showLogin();}
-  } catch (e) {
-    bootFail(String(e.message || e));
-  }
+      await Transport.restoreLegacy();
+      const token=Transport.token(), local=readLocal();
+      if(!token){bootSkip();showLogin();return;}
+      const cached=local?.data;
+      if(local?.uiVersion===4 && cached?.config && cached.user?.id && NAV[cached.user.role] &&
+         cached.user.role===(local.authRole||local.role) &&
+         (!local.sessionExpires || local.sessionExpires===Transport.session?.()?.expires)){
+        // Même cache qu'en mode hors ligne. Les actions locales priment sur l'ancien planning.
+        state.data=cached;state.user=cached.user;state.authRole=state.role=cached.user.role;
+        state.version=local.version||0;state.lastSyncAt=local.lastSyncAt||0;
+        await refreshPending().catch(()=>{});
+        if(Transport.token()!==token){bootSkip();showLogin();return;}
+        bootSkip();start(true);
+        if(navigator.onLine)syncNow();
+        return;
+      }
+      if(!navigator.onLine){bootSkip();showLogin();return;}
+      const bundle=await Transport.sync(0,'');
+      if(Transport.token()!==token){bootSkip();showLogin();return;}
+      state.data=mergeBundle(bundle);state.version=bundle.version;state.user=bundle.user;
+      state.authRole=state.role=bundle.user.role;state.lastSyncAt=Date.now();saveLocal();
+      bootDone();start(true);
+      refreshPending().then(()=>{if(state.retryablePending)syncNow();}).catch(()=>{});
+    } catch (e) {
+      bootFail(String(e.message || e));
+    }
   }
   restoreLogin();
 })();

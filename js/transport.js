@@ -21,14 +21,14 @@
       try{
         const entry=JSON.parse(store.getItem(SESSION)||'null');
         if(entry && Date.parse(entry.expires)>Date.now())return entry;
-        if(entry){store.removeItem(SESSION);store.removeItem('planning_v2_bundle');}
+        if(entry){store.removeItem(SESSION);store.removeItem('planning_v2_bundle');store.removeItem('runner-screen-v1');}
       }catch(e){}
     }
     return null;
   }
   function token_(){return (session_()||{}).token||'';}
   function setToken_(value,expires,persist){
-    [sessionStorage,localStorage].forEach(store=>{store.removeItem(SESSION);store.removeItem(TOKEN_KEY);});
+    [sessionStorage,localStorage].forEach(store=>{store.removeItem(SESSION);store.removeItem(TOKEN_KEY);store.removeItem('runner-screen-v1');});
     if(value){localStorage.removeItem('planning_v2_bundle');sessionStorage.removeItem('planning_v2_bundle');}
     if(value)(persist?localStorage:sessionStorage).setItem(SESSION,JSON.stringify({token:value,expires}));
   }
@@ -177,8 +177,8 @@
           }
 
           if (!out.ok) {
-            if(opts.legacyToken && /SESSION_EXPIRED|Accès désactivé/.test(out.error||'') && localStorage.getItem(TOKEN_KEY)===opts.legacyToken){localStorage.removeItem(TOKEN_KEY);localStorage.removeItem('planning_v2_bundle');}
-            if (!opts.public && /SESSION_EXPIRED|Accès désactivé/.test(out.error||"") && request.token===token_()) window.dispatchEvent(new Event("runner-session-ended"));
+            if(opts.legacyToken && /SESSION_EXPIRED|Accès désactivé|Accès Véhicules fermé/.test(out.error||'') && localStorage.getItem(TOKEN_KEY)===opts.legacyToken){localStorage.removeItem(TOKEN_KEY);localStorage.removeItem('planning_v2_bundle');}
+            if (!opts.public && /SESSION_EXPIRED|Accès désactivé|Accès Véhicules fermé/.test(out.error||"") && request.token===token_()) window.dispatchEvent(new Event("runner-session-ended"));
             throw new Error(
               out.error || "Erreur serveur"
             );
