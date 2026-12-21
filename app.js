@@ -585,6 +585,9 @@
     var target = String(id || state.personId || "");
     if (!target) { notice("Aucune fiche sélectionnée.", "error"); return; }
 
+    var person = (state.data.people || []).find(function(p){return p.id===target;});
+    if (!person || !AdminUX.accessInfo(state.data,person).enabled) { render(); notice("Cette fiche est désactivée.", "error"); return; }
+    if (AdminUX.accessInfo(state.data,person).hasCode && !window.confirm("Réinitialiser ce code et fermer les sessions de cette personne ?")) { render(); return; }
     Transport.mutate("access", { personId: target })
       .then(function (out) {
         var pid = (out && out.personId) || target;
@@ -600,15 +603,18 @@
 
   function createAccessBatch() {
     if (state.role !== "admin") return;
-    var people = (state.data.people || []).filter(function (p) { return !p.deleted && p.status !== "Désisté" && !(state.data.access||[]).some(function(a){return a.personId===p.id&&a.hasCode&&a.active;}); });
-    if (!people.length) { notice("Tous les bénévoles actifs ont déjà un accès.", "error"); return; }
-    if (!window.confirm("Créer les accès pour " + people.length + " personne(s) ?\nSeuls les accès manquants seront créés.")) return;
+    var people = AdminUX.people(state.data).filter(function(p) {
+      var access=AdminUX.accessInfo(state.data,p);
+      return access.enabled && !access.hasCode;
+    });
+    if (!people.length) { render(); notice("Aucun code à créer pour les fiches actives.", "info"); return; }
+    if (!window.confirm("Chaque personne peut demander son code par e-mail avec son adresse d’inscription. Créer manuellement les " + people.length + " codes manquants ?")) { render(); return; }
 
     var rows = [], failures = [];
     var chain = Promise.resolve();
     people.forEach(function (p) {
       chain = chain.then(function () {
-        return Transport.mutate("access", { personId: p.id }).then(function (out) {
+        return Transport.mutate("access", { personId: p.id, onlyMissing: true }).then(function (out) {
           var pid = (out && out.personId) || p.id;
           rememberAccess(pid);
           rows.push(accessRow(pid, (out && out.code) || "", !!(out && out.codeAlreadyShown)));
@@ -624,7 +630,9 @@
   }
 
   function rememberAccess(id) {
-    state.data.access = (state.data.access || []).filter(function (a) { return a.personId !== id; }).concat([{ personId: id, hasCode: true, active: true }]); saveLocal();
+    var list = state.data.access || [];
+    var previous = list.find(function(a){return a.personId===id;}) || {};
+    state.data.access = list.filter(function (a) { return a.personId !== id; }).concat([Object.assign({},previous,{ personId: id, hasCode: true, active: true })]); saveLocal();
   }
 
   function copyCodes(text) {
@@ -916,7 +924,7 @@
   function renderSetup(c, d) {
     var cfg = d.config || {};
     var n = function (k) { return (d[k] || []).filter(function (x) { return !x.deleted; }).length; };
-    var withCode = (d.access || []).filter(function (a) { return a.hasCode; }).length;
+    var eligible = AdminUX.people(d), ready = eligible.filter(function(p){return AdminUX.accessInfo(d,p).ready;}).length;
     var ouvre = function (id) { return state.open === id; };
 
 
@@ -977,7 +985,7 @@
       ["Concerts", n("concerts") + " concert(s)", n("concerts") ? "good" : "bad"],
       ["Missions", n("missions") + " mission(s)", n("missions") ? "good" : ""],
       ["Véhicules prévus", cfg.vehiclesPlanned ? cfg.vehiclesPlanned + " véhicule(s)" : "à renseigner", cfg.vehiclesPlanned ? "good" : "bad"],
-      ["Accès", withCode + " code(s) créé(s)", withCode ? "good" : "bad"],
+      ["Accès", ready + " / " + eligible.length + " accès possibles", ready && ready === eligible.length ? "good" : "bad"],
       ["Formulaire", cfg.formOpen ? "ouvert" : "fermé", cfg.formOpen ? "good" : ""]
     ];
     var corpsEtat = blocsEtat.map(function (b) { return listRow(b[0], b[1], "", b[2]); }).join("") +

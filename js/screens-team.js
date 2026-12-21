@@ -2,8 +2,8 @@
  * Points 8 à 11 du cahier des charges : fiche complète, création manuelle
  * depuis smartphone, suppression, génération des codes personnels.
  *
- * Le serveur ne transmet JAMAIS le hash d'accès : il envoie seulement
- * `hasCode` et `active`. L'écran s'appuie donc sur hasCode.
+ * La possibilité de demander un code et la détention d’un code sont distinctes.
+ * Les empreintes restent sur le serveur.
  * L'écran de codes comporte toujours un bouton de retour.
  */
 (function (root) {
@@ -35,12 +35,12 @@
       return label(a).localeCompare(label(b), "fr");
     });
 
-    var access=ctx.data.access||[],hasCode={};access.forEach(function(a){if(a.hasCode)hasCode[a.personId]=true;});
+    var info=function(p){return root.AdminUX.accessInfo(ctx.data,p);};
     var stats=ctx.data.responseStats,received=stats&&Array.isArray(stats.receivedIds)?new Set(stats.receivedIds.map(String)):null;
     function answered(p){if(received)return received.has(String(p.id));return (ctx.data.forms||[]).some(function(f){return !f.deleted&&f.personId===p.id&&(f.submittedAt||/^(reçu|recu|validé|valide)$/i.test(f.status||''));});}
     var volunteers=all.filter(function(p){return p.role!=='referent'&&p.status!=='Désisté'&&p.active!==false;}),filled=volunteers.filter(answered).length;
-    var rows=people.map(function(p){var flags=(p.role==='referent'?'<span>Référent</span>':'')+'<span>'+ (hasCode[p.id]?'Accès créé':'Sans accès')+'</span>'+(p.role==='referent'?'':'<span class="'+(answered(p)?'form-received':'')+'">'+(answered(p)?'Formulaire reçu':'Formulaire non reçu')+'</span>');return '<article class="team-card"><button type="button" class="person-row team-person" data-person="'+esc(p.id)+'">'+root.RunnerPhotos.html(p)+'<span class="person-main"><b>'+esc(label(p))+'</b></span><span class="team-flags">'+flags+'</span></button><div class="team-actions">'+(p.phone?'<a class="contact-icon" href="tel:'+esc(String(p.phone).replace(/[^+0-9]/g,''))+'" aria-label="Appeler '+esc(label(p))+'" title="Appeler">☎</a>':'')+(p.email?'<a class="contact-icon" href="mailto:'+esc(p.email)+'" aria-label="Envoyer un mail à '+esc(label(p))+'" title="Mail">✉</a>':'')+'</div></article>';}).join('');
-    return '<div class="team-search"><input class="search" id="teamSearch" type="search" placeholder="Chercher un nom, un téléphone…" value="'+esc(filter)+'"><div class="team-stats"><span>'+people.length+' / '+all.length+' fiches</span><span>'+all.filter(function(p){return hasCode[p.id];}).length+' accès créés</span><span>'+filled+' / '+volunteers.length+' formulaires bénévoles</span></div></div>'+(ctx.role==='admin'?'<div class="toolbar"><button class="button primary" data-team="new">Nouvelle fiche</button><button class="button secondary" data-team="access">Créer les accès</button></div>':'')+'<div class="card team-list">'+(rows||'<p>Aucune personne ne correspond à cette recherche.</p>')+'</div>';
+    var rows=people.map(function(p){var flags=(p.role==='referent'?'<span>Référent</span>':'')+'<span>'+ esc(info(p).label)+'</span>'+(p.role==='referent'?'':'<span class="'+(answered(p)?'form-received':'')+'">'+(answered(p)?'Formulaire reçu':'Formulaire non reçu')+'</span>');return '<article class="team-card"><button type="button" class="person-row team-person" data-person="'+esc(p.id)+'">'+root.RunnerPhotos.html(p)+'<span class="person-main"><b>'+esc(label(p))+'</b></span><span class="team-flags">'+flags+'</span></button><div class="team-actions">'+(p.phone?'<a class="contact-icon" href="tel:'+esc(String(p.phone).replace(/[^+0-9]/g,''))+'" aria-label="Appeler '+esc(label(p))+'" title="Appeler">☎</a>':'')+(p.email?'<a class="contact-icon" href="mailto:'+esc(p.email)+'" aria-label="Envoyer un mail à '+esc(label(p))+'" title="Mail">✉</a>':'')+'</div></article>';}).join('');
+    return '<div class="team-search"><input class="search" id="teamSearch" type="search" placeholder="Chercher un nom, un téléphone…" value="'+esc(filter)+'"><div class="team-stats"><span>'+people.length+' / '+all.length+' fiches</span><span>'+all.filter(function(p){return info(p).hasCode;}).length+' codes créés</span><span>'+filled+' / '+volunteers.length+' formulaires bénévoles</span></div></div>'+(ctx.role==='admin'?'<div class="toolbar"><button class="button primary" data-team="new">Nouvelle fiche</button><button class="button secondary" data-team="access">Créer les codes manquants</button></div>':'')+'<div class="card team-list">'+(rows||'<p>Aucune personne ne correspond à cette recherche.</p>')+'</div>';
   }
 
   function checks(p) {
@@ -70,13 +70,13 @@
       '<div class="toolbar"><button class="button secondary" data-team="back">\u2039 \u00c9quipe</button></div>';
     var locked = ctx.role !== "admin" ? " disabled" : "";
     var formReply = (ctx.data.forms || []).find(function (x) { return x.personId === id; }) || {};
-    var acc = (ctx.data.access || []).filter(function (a) { return a.personId === id; })[0];
-    /* Le serveur ne transmet jamais le hash : seulement hasCode. */
-    var codeOk = !!(acc && (acc.hasCode || acc.hash));
+    var access = root.AdminUX.accessInfo(ctx.data,p);
+    var codeOk = access.hasCode;
+
 
     var html = '<div class="toolbar"><button class="button secondary" data-team="back">\u2039 \u00c9quipe</button>' +
       '<span class="badge">' + esc(p.role === "referent" ? "R\u00e9f\u00e9rent" : "B\u00e9n\u00e9vole") + "</span>" +
-      (codeOk ? '<span class="badge good">Acc\u00e8s cr\u00e9\u00e9</span>' : '<span class="badge bad">Sans acc\u00e8s</span>') +
+      '<span class="badge ' + (access.ready ? 'good' : 'bad') + '">' + esc(access.label) + '</span>' +
       "</div>" +
       '<div class="card contact-head">' +
       root.RunnerPhotos.html(p) +
@@ -99,14 +99,15 @@
       }).join("") + "</select></label></div>" +
       '<div class="full"><label>Note interne<textarea name="internalNote" rows="3">' + esc(p.internalNote || "") + "</textarea></label></div>" +
       '<div class="full modal-actions">' +
-      (ctx.role === "admin" ? '<button type="button" class="button secondary" data-team="access-one" data-id="' + esc(p.id) + '">' +
-      (codeOk ? "R\u00e9initialiser le code" : "Cr\u00e9er l\u2019acc\u00e8s") + "</button>" : "") +
+      (ctx.role === "admin" && access.enabled ? '<button type="button" class="button secondary" data-team="access-one" data-id="' + esc(p.id) + '">' +
+      (codeOk ? "Réinitialiser le code" : "Créer un code de secours") + "</button>" : "") +
       '<button class="button primary">Enregistrer</button></div>' +
       "</form>" +
       (ctx.role === "admin" ? '<div class="toolbar"><button class="button secondary" data-team="remove">Supprimer la fiche</button></div>' : "") +
       '<div class="notice" data-type="info">' +
-      (acc ? "Acc\u00e8s : " + (codeOk ? "code cr\u00e9\u00e9" : "pas encore de code") + " \u00b7 " + esc(acc.active ? "actif" : "inactif")
-           : "Aucun acc\u00e8s cr\u00e9\u00e9 pour cette personne.") + "</div>";
+      (!access.enabled ? "La demande de code est désactivée pour cette fiche." :
+        access.selfService ? "Cette personne peut demander son code avec son adresse d’inscription depuis la page de connexion." :
+        "Vérifie que l’adresse e-mail est valide et associée à une seule fiche pour permettre la demande de code.") + "</div>";
     if (locked) html = html.replace(/name="(lastName|firstName|phone|email|isReferent|gearbox|forbidC3|driverOnly|priorityLoader|firstYear|wednesday)"/g, '$& disabled');
     return html;
   }
