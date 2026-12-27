@@ -37,6 +37,7 @@
       car:'<path d="M3 11l2.4-6a2 2 0 0 1 1.9-1.3h9.4A2 2 0 0 1 18.6 5l2.4 6M2 9l2 1m16 0 2-1M4 17v3h3v-3m10 0v3h3v-3"/><rect x="2.5" y="10" width="19" height="7" rx="2"/><path d="M6 13.5h2m8 0h2"/>',
       shift:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
       fuel:'<path d="M3 21h12m-10 0V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M5 10h9m0 3h1a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V8l-4-4m4 7h-1a2 2 0 0 1-2-2V6"/>',
+      damage:'<path d="M3 4h18v16H3zM14 4l-4 6 5 2-5 8M12 14l-5-1M13 8l5 1"/>',
       repair:'<path d="M21 5a6 6 0 0 1-7.5 7.5l-8 8a2.1 2.1 0 0 1-3-3l8-8A6 6 0 0 1 18 2l-4 4 3 3z"/>',
       stop:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
       start:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
@@ -45,35 +46,47 @@
     };
     return '<svg class="vehicle-symbol" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[kind]+'</svg>';
   }
-  var ICON = {
-    Accueil: "\u2302", "Mes créneaux": "\u25A6", Planning: "\u25A4", Contacts: "\u2663",
-    Équipe: "\u2659", Véhicules: vehicleIcon('car'), Shift: vehicleIcon('shift'), Messages: "\u2709", Outils: "\u2699",
-    "Préparation": "\u25F7", "Créneaux": "\u25F4", "Concerts": "\u266B",
-    Formulaires: "\u25A7", Simulations: "\u27F3", Arbitrages: "\u25C7",
-    Rotations: "\u21BB", Contrôles: "\u2713", Validation: "\u25C9", Publication: "\u2197", Terrain: "\u2316"
-  };
+  function navIcon(key){
+    if(key==='vehicles'||key==='terrain')return vehicleIcon(key==='vehicles'?'car':'shift');
+    const paths={
+      home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',dashboard:'M3 3h7v10H3zM14 3h7v6h-7zM14 13h7v8h-7zM3 17h7v4H3z',
+      myshifts:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5',
+      planning:'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M3 15h18M9 10v11m6-11v11',
+      contacts:'M6 3h14v18H6zM3 7h4M3 12h4M3 17h4M15 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 17c0-4 8-4 8 0',
+      team:'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21c0-8 14-8 14 0m1-16c4 1 4 6 0 7m1 3c3 1 4 3 4 5',
+      messages:'M3 5h18v14H3zM3 6l9 7 9-7',sms:'M3 4h18v13H9l-6 4zM7 9h10M7 12h6',
+      tel:'M7 3H4Q2 3 3 8c2 7 6 11 13 13q5 1 5-1v-4l-5-2-2 2a14 14 0 0 1-6-6l2-2z',
+      concerts:'M9 17V5l11-2v12M9 9l11-2M9 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 15a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+      syncstatus:'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
+      simulations:'M4 4v16M12 4v16M20 4v16M1 8h6m2 8h6m2-6h6',
+      menu:'M3 6h18M3 12h18M3 18h18',
+      setup:'M5 5h14v14H5zM10 2v5M14 2v5M10 17v5M14 17v5M2 10h5m-5 4h5m10-4h5m-5 4h5'
+    };
+    return '<svg class="br-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+(paths[key==='creneaux'?'myshifts':key]||'M5 4h14v17H5zM9 3h6v4H9zM8 12h8M8 16h6')+'"/></svg>';
+  }
 
   /* Navigation par parcours : les entrées pointent uniquement vers des écrans existants. */
   var NAV_GROUPS = {
     admin: [
       {title:"Pilotage",items:[["Tableau de bord","dashboard"]]},
-      {title:"Préparer",items:[["Édition","setup"],["Véhicules","vehicles"],["Bénévoles","team"],["Créneaux","creneaux"],["Concerts","concerts"],["Formulaire","forms"]]},
+      {title:"Préparer",items:[["Édition","setup"],["Besoins véhicules","vehicles"],["Bénévoles","team"],["Créneaux","creneaux"],["Concerts","concerts"],["Formulaire","forms"]]},
       {title:"Organiser",items:[["Simulation","simulations"],["Planning final","planning"]]},
       {title:"Communiquer",items:[["Messages","messages"],["Contacts","contacts"]]}
     ],
-    referent:[{title:"Mon festival",items:[["Accueil","home"],["Planning","planning"]]},{title:"Mon équipe",items:[["Équipe","team"],["Véhicules","vehicles"],["Contacts","contacts"]]}],
-    benevole:[{title:"Mon festival",items:[["Accueil","home"],["Mes créneaux","myshifts"],["Planning","planning"],["Contacts","contacts"],["Véhicules","vehicles"]]}],
+    referent:[{title:"Sur le terrain",items:[["Accueil","home"],["Shift","terrain"],["Équipe","team"],["Véhicules","vehicles"]]}],
+    benevole:[{title:"Mon festival",items:[["Accueil","home"],["Véhicules","vehicles"]]}],
     vehicles:[{title:"Logistique",items:[["Accueil","home"],["Véhicules","vehicles"]]}]
   };
-  ['referent','benevole'].forEach(function(role){NAV_GROUPS[role].push({title:'Sur cet appareil',items:[['Synchronisation','syncstatus']]});});
-  ['benevole','referent'].forEach(role=>NAV_GROUPS[role][0].items.push(['Concerts','concerts'],['Messages','messages'],['Disponibilités','form']));
-  NAV_GROUPS.referent[1].items.push(['Terrain','terrain']);
+  for(const role of ['referent','benevole']) NAV_GROUPS[role].push(
+    {title:'Mon organisation',items:[['Mes créneaux','myshifts'],['Planning','planning'],['Disponibilités','form']]},
+    {title:'Vie du festival',items:[['Contacts','contacts'],['Messages','messages'],['Concerts','concerts']]},
+    {title:'Sur cet appareil',items:[['Synchronisation','syncstatus']]});
   var NAV = Object.keys(NAV_GROUPS).reduce(function(out,role){
     out[role] = NAV_GROUPS[role].reduce(function(rows,g){return rows.concat(g.items);},[]);
     return out;
   },{});
   var NAV_MOBILE = {
-    admin: [["Accueil", "dashboard"], ["Préparer", "prepare"], ["Organiser", "simulations"]],
+    admin: [["Accueil", "dashboard"], ["Préparer", "prepare"], ["Organiser", "simulations"], ["Planning","planning"]],
     referent: [["Accueil", "home"], ["Shift", "terrain"], ["Planning", "planning"], ["Équipe", "team"], ["Véhicules", "vehicles"]],
     benevole: [["Accueil", "home"], ["Mes créneaux", "myshifts"], ["Planning", "planning"], ["Contacts", "contacts"], ["Véhicules", "vehicles"]],
     vehicles: [["Accueil", "home"], ["Véhicules", "vehicles"]]
@@ -238,6 +251,7 @@
           const item=fleetPending[p.vehicleId]||={};
           if(row.action==='incident'&&p.type==='Plein à faire')item.fuel=true;
           if(row.action==='incident'&&p.type==='Panne')item.panne=true;
+          if(row.action==='incident'&&p.type==='Casse')item.damage=true;
           if(row.action==='closeIncident'){
             const incident=(state.data?.incidents||[]).find(i=>i.id===p.id);
             if(incident?.type==='Plein à faire'||p.incidentType==='Plein à faire')item.fuelClosing=true;
@@ -273,9 +287,11 @@
     var admin=(state.authRole||state.role)==='admin',label=$('#userLabel'),host=$('#identityExtras');
     if(!host){host=document.createElement('div');host.id='identityExtras';label.parentElement.insertBefore(host,label.nextSibling);}
     label.textContent=state.testMode?'Camille Test':admin?'Anthony':(state.user||{}).name||'Mon espace';
-    host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','A','Admin'],['referent','R','Référent'],['benevole','B','Bénévole'],['fleetadmin','V','Véhicules (admin)']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div><div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
+    document.body.classList.toggle('br-admin',admin);
+    if(admin)$('#appShell .topbar').after(host);else if(host.parentElement!==label.parentElement)label.after(host);
+    host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','Admin','Administration'],['referent','Référent','Référent'],['benevole','Bénévole','Bénévole'],['fleetadmin','Parc auto','Parc automobile']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div><div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
     document.body.classList.toggle('runner-header',admin||['referent','benevole'].includes(state.role));
-    host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;state.adminVehicleView=b.dataset.viewRole==='fleetadmin';state.role=state.adminVehicleView?'admin':b.dataset.viewRole;state.page=state.adminVehicleView?'vehicles':state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
+    host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;closeNavDrawer();state.reviewPage='all';state.reviewFilter='';state.expandedShift='';state.fleetFromShift='';state.adminVehicleView=b.dataset.viewRole==='fleetadmin';state.role=state.adminVehicleView?'admin':b.dataset.viewRole;state.page=state.adminVehicleView?'vehicles':state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
   }
   function isVehicleMessage(m){return m.audience==='referents'||String(m.id||'').indexOf('vehicle-alert-')===0;}
   function setTitle() {
@@ -297,10 +313,10 @@
     var groups = NAV_GROUPS[state.role] || NAV_GROUPS.benevole;
     var current = state.page;
     var make = function(it, cls) {
-      var active = current === it[1];
+      var active = (current===it[1]&&!state.adminVehicleView) || (it[1]==='prepare'&&state.role==='admin'&&!state.adminVehicleView&&['setup','vehicles','team','creneaux','concerts','forms'].includes(current));
       return '<button type="button" class="'+(cls||'nav-link')+(active?' active':'')+'" data-page="'+it[1]+'"'+
         (active?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+
-        (ICON[it[0]] || (it[1]==='dashboard'?'⌂':it[1]==='setup'?'◷':it[1]==='creneaux'?'◴':'•'))+
+        navIcon(it[1])+
         '</span><span>'+esc(it[0])+'</span></button>';
     };
     var dn = $("#desktopNav");
@@ -311,7 +327,7 @@
     if (mn) {
       var primary = NAV_MOBILE[state.role] || NAV_MOBILE.benevole;
       mn.innerHTML = primary.map(function(it){return make(it);}).join('')+
-        (['benevole','referent'].includes(state.role)?'':'<button type="button" class="nav-more" id="navMore" aria-expanded="false" aria-controls="navDrawer" aria-label="Ouvrir toutes les rubriques"><span class="nav-icon" aria-hidden="true">☰</span><span>Menu</span></button>');
+        (['benevole','referent'].includes(state.role)?'':'<button type="button" class="nav-more" id="navMore" aria-expanded="false" aria-controls="navDrawer" aria-label="Ouvrir toutes les rubriques"><span class="nav-icon" aria-hidden="true">'+navIcon('menu')+'</span><span>Menu</span></button>');
       const extraMenu=$('#mobileSyncStatus [data-all-pages]');
       if(extraMenu)extraMenu.remove();
       if(['benevole','referent'].includes(state.role)) {
@@ -329,7 +345,7 @@
 
   function closeNavDrawer() {
     var drawer = $("#navDrawer");
-    if (drawer) drawer.remove();
+    if(drawer){drawer.close();drawer.remove();}
     var more = $("#navMore");
     if (more) more.setAttribute('aria-expanded','false');
   }
@@ -340,16 +356,19 @@
     if (more.getAttribute('aria-expanded') === 'true') {closeNavDrawer();more.focus();return;}
     closeNavDrawer();
     var groups = NAV_GROUPS[state.role] || NAV_GROUPS.benevole;
-    var drawer = document.createElement('div');
+    var drawer = document.createElement('dialog');
     drawer.id = 'navDrawer';
     drawer.className = 'nav-drawer nav-drawer-v2';
     drawer.setAttribute('role','dialog');
     drawer.setAttribute('aria-label','Toutes les rubriques');
     drawer.innerHTML = '<div class="nav-drawer-head"><b>Navigation</b><button type="button" id="closeNavDrawer" aria-label="Fermer le menu">✕</button></div>'+
       groups.map(function(g){return '<div class="nav-drawer-section"><div class="nav-drawer-heading">'+esc(g.title)+'</div>'+g.items.map(function(it){
-        return '<button type="button" class="nav-drawer-link'+(state.page===it[1]?' active':'')+'" data-page="'+it[1]+'"'+(state.page===it[1]?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+(ICON[it[0]]||'•')+'</span><span>'+esc(it[0])+'</span></button>';
+        return '<button type="button" class="nav-drawer-link'+(state.page===it[1]?' active':'')+'" data-page="'+it[1]+'"'+(state.page===it[1]?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+navIcon(it[1])+'</span><span>'+esc(it[0])+'</span></button>';
       }).join('')+'</div>';}).join('');
     $("#appShell").appendChild(drawer);
+    drawer.oncancel=e=>{e.preventDefault();closeNavDrawer();more.focus();};
+    drawer.onclick=e=>{if(e.target===drawer){const r=drawer.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)closeNavDrawer();}};
+    drawer.showModal();
     more.setAttribute('aria-expanded','true');
     $("#closeNavDrawer").onclick = function(){closeNavDrawer();more.focus();};
     wireNav();
@@ -384,9 +403,13 @@
   function go(key) {
     if(!canLeave())return;
     closeNavDrawer();
+    $('#modalRoot').replaceChildren();
     if ((state.role !== "admin" && ["setup", "creneaux"].indexOf(key) >= 0) || (state.role === "benevole" && ["team", "terrain"].indexOf(key) >= 0)) { notice("Accès réservé à l’organisation.", "error"); return; }
-    if(key!=='vehicles'){state.adminVehicleView=false;state.fleetFromShift='';}
-    if(needsForm())key='form';
+    state.adminVehicleView=false;
+    if(key!=='vehicles'||state.page!=='terrain')state.fleetFromShift='';
+    if(key!==state.page)state.expandedShift='';
+    if(key!=='planning'){state.reviewPage='all';state.reviewFilter='';}
+    if(needsForm()&&key!=='home')key='form';
     state.page = key;
 
     state.open = "";
@@ -420,15 +443,21 @@
   var viewMemory={}, renderedView='';
   function render() {
     if(!state.user||!state.data)return;
-    if(needsForm()&&state.page!=='form'){state.page='form';nav();setTitle();}
-    var key=[state.testMode?'test':'real',state.role,state.page,state.personId||'',state.vehicleId||'',state.shiftMode,state.shiftId,state.concertMode,state.concertId,state.editFormPerson||''].join(':');
+    if(needsForm()&&!['form','home'].includes(state.page)){state.page='form';nav();setTitle();}
+    var key=[state.testMode?'test':'real',state.role,state.adminVehicleView?'fleet':'',state.page,state.page==='planning'?state.reviewPage:'',state.personId||'',state.vehicleId||'',state.shiftMode,state.shiftId,state.concertMode,state.concertId,state.editFormPerson||''].join(':');
     if(renderedView){viewMemory[renderedView]={y:window.scrollY,waiting:Array.from(document.querySelectorAll('.rv-suspended')).map(el=>el.dataset.person).join(','),open:Array.from(document.querySelectorAll('#pageContent details:not([data-fold])')).map(function(el){return el.open;})};}
     var memory=viewMemory[key];
+    if(key!==renderedView&&['home','myshifts'].includes(state.page)){memory=null;state.expandedShift='';}
     var oldScroll={};
     if(state.page==='simulations') document.querySelectorAll('.sim-day').forEach(function(el){var cols=el.querySelector('[data-sim-date]'),sc=el.querySelector('div');if(cols&&sc)oldScroll[cols.dataset.simDate]=sc.scrollLeft;});
     if(reliefCleanup){reliefCleanup();reliefCleanup=null;}
     renderPage();
     renderedView=key;
+    // Après ouverture, le lien du courriel ne doit pas imposer le même écran aux prochains lancements.
+    if((state.page==='planning'&&['#validation','#planning','#demandes'].includes(location.hash))||
+       (state.page==='messages'&&location.hash==='#messages')){
+      try{history.replaceState(history.state,'',location.pathname+location.search);}catch(_){}
+    }
     saveScreen();
     if(memory)document.querySelectorAll('#pageContent details:not([data-fold])').forEach(function(el,i){if(memory.open[i]===undefined)return;
       if(el.classList.contains('rv-extras')&&memory.waiting!==Array.from(el.querySelectorAll('.rv-suspended')).map(row=>row.dataset.person).join(','))return;
@@ -437,7 +466,7 @@
     if(window.RunnerPhotos)RunnerPhotos.mount();
     renderTerrainNotices(reliefView(viewData()));
     var c=$('#pageContent');
-    if(state.role==='admin'){
+    if(state.role==='admin'&&!state.adminVehicleView){
       if(state.page==='team'&&!state.personId&&c.querySelector('#teamSearch')) teamTools(c,state.data);
       if(state.data.config.validated&&['setup','vehicles','creneaux','concerts','team','forms'].includes(state.page)){c.insertAdjacentHTML('afterbegin','<aside class="notice">Le planning est validé. Pour modifier sa préparation, ouvre le planning et choisis « Rouvrir les modifications ». '+uxButton('Ouvrir le planning','planning')+'</aside>');wireNav();}
       
@@ -450,7 +479,7 @@
         b.onclick=function(){var payload={};payload[state.page==='creneaux'?'creneaux_verifies':'concerts_verifies']=true;submitTask(b,function(){return onlineAction('config',payload);});};c.append(b);
       }
     }
-    if(state.role==='admin'&&['setup','vehicles','team','forms'].includes(state.page)&&!state.personId&&!state.vehicleId&&!(state.page==='team'&&state.open)){c.insertAdjacentHTML('afterbegin',uxButton('‹ Préparer','prepare'));wireNav();}
+    if(state.role==='admin'&&!state.adminVehicleView&&['setup','vehicles','team','forms'].includes(state.page)&&!state.personId&&!state.vehicleId&&!(state.page==='team'&&state.open)){c.insertAdjacentHTML('afterbegin',uxButton('‹ Préparer','prepare'));wireNav();}
     if(state.page==='simulations')document.querySelectorAll('.sim-day').forEach(function(el){var cols=el.querySelector('[data-sim-date]'),sc=el.querySelector('div');if(cols&&sc&&oldScroll[cols.dataset.simDate]!=null)sc.scrollLeft=oldScroll[cols.dataset.simDate];});
   }
 
@@ -507,6 +536,18 @@
   function wireTeam() {
     var T = window.ScreenTeam;
     if (!T) return;
+    if(['admin','referent'].includes(state.role)){
+      const d=viewData(),c=$('#pageContent');
+      if(!state.personId)c.querySelectorAll('.team-card').forEach(el=>{
+        const person=(d.people||[]).find(p=>p.id===el.querySelector('[data-person]')?.dataset.person);
+        if(person)el.querySelector('.team-actions').innerHTML=addressButtons(person,true);
+      });
+      else {
+        const person=d.people.find(x=>x.id===state.personId),top=c.querySelector('.contact-head');
+        if(top&&person)top.insertAdjacentHTML('afterend','<div class="team-actions br-person-actions">'+addressButtons(person,true)+'</div>');
+      }
+      wireContactActions(c,d);
+    }
     if(window.RunnerPhotos)RunnerPhotos.mount();
     renderTerrainNotices(reliefView(viewData()));
 
@@ -1120,36 +1161,134 @@
     if(state.role==='benevole'&&!AdminUX.latest(d))return [];
     var rows=activeRows(d,'assignments').filter(function(a){return a.personId===selfPersonId()&&shift(a.shiftId)&&shift(a.shiftId).active!==false;});activeRows(d,'terrain').filter(function(t){return t.kind==='relief'&&t.personId===selfPersonId();}).forEach(function(t){if(!rows.some(function(a){return a.shiftId===t.shiftId;}))rows.push({personId:t.personId,shiftId:t.shiftId});});return rows;
   }
-  function shiftInfo(s,d){
-    var parts=[];
-    personalAssignments(d).filter(function(a){return a.shiftId===s.id;}).forEach(function(a){
-      var m=activeRows(d,'missions').find(function(m){return m.id===a.missionId;});
-      [a.post,a.role,a.mission,m&&(m.name||m.label),a.notes].filter(Boolean).forEach(function(t){if(parts.indexOf(t)<0)parts.push(t);});
+  function shiftsFor(d,id){
+    const pub=RunnerPlanning.latest(d);
+    if(!pub)return [];
+    const snap=RunnerPlanning.snapshot(pub.snapshot||{});
+    return snap.shifts.filter(s=>RunnerPlanning.roster(snap,s.id).includes(id)).sort((a,b)=>period(a)[0]-period(b)[0]).map(s=>{
+      const rotations=snap.rotations.filter(x=>x.personId===id&&x.shiftId===s.id);
+      const posts=(rotations.length?rotations:snap.assignments.filter(x=>x.personId===id&&x.shiftId===s.id))
+        .map(x=>[rotations.length>1?x.start+'–'+x.end:'',x.role,x.vehicleId?'Véhicule '+(snap.vehicles.find(v=>v.id===x.vehicleId)?.letter||x.vehicleId):''].filter(Boolean).join(' · '));
+      return {...s,posts:[...new Set(posts)].filter(Boolean)};
     });
-    activeRows(d,'rotations').filter(function(r){return r.personId===(state.user||{}).id&&r.shiftId===s.id;}).forEach(function(r){parts.push(r.start+'–'+r.end+' · '+r.role);});
-    [s.post,s.location,s.description,s.notes].filter(Boolean).forEach(function(t){if(parts.indexOf(t)<0)parts.push(t);});
-    var change=RunnerTerrain.latest(activeRows(d,'terrain'),selfPersonId(),s.id);
-    if(change)parts.push('Changement terrain : '+change.role+' · '+(change.note||'')+' · '+RunnerTerrain.label(change,state.pendingTerrainAcks));
-    return parts;
   }
-  function shiftCard(s,d){
-    return '<button class="person-row volunteer-shift" data-personal-shift="'+esc(s.id)+'"><span class="person-main"><b>'+esc(s.start+'–'+s.end)+'</b><small>'+esc(friendlyDay(s.date))+'</small><span>'+esc(s.name||s.id)+'</span><small>'+esc(shiftInfo(s,d).join(' · '))+'</small></span><span aria-hidden="true">›</span></button>';
+  function personSchedule(d,id){
+    const rows=shiftsFor(d,id);
+    if(!rows.length)return '<p>'+(RunnerPlanning.latest(d)?'Aucun créneau attribué.':'Le planning est en cours de préparation.')+'</p>';
+    return rows.map(s=>'<div class="br-slot"><b>'+esc(friendlyDay(s.date))+'</b> · '+esc(s.start+'–'+s.end)+'<small>'+esc(s.posts.join(' / ')||s.name||'')+'</small></div>').join('');
   }
-  function wirePersonalShifts(d){
-    document.querySelectorAll('[data-personal-shift]').forEach(function(b){b.onclick=function(){var sh=shift(b.dataset.personalShift);if(!sh)return;var root=$('#modalRoot');root.innerHTML='<div class="pub-ack-backdrop"><section class="pub-ack-panel" role="dialog" aria-modal="true" aria-labelledby="shiftDetailTitle"><h2 id="shiftDetailTitle">'+esc(sh.name||sh.id)+'</h2><p>'+esc(friendlyDay(sh.date)+' · '+sh.start+'–'+sh.end)+'</p>'+shiftInfo(sh,d).map(function(t){return '<p>'+esc(t)+'</p>';}).join('')+'<h3>Composition du shift</h3>'+activeRows(d,'assignments').filter(function(a){return a.shiftId===sh.id;}).map(function(a){return listRow(personLabel(a.personId),activeRows(d,'rotations').filter(function(r){return r.shiftId===sh.id&&r.personId===a.personId;}).map(function(r){return r.start+'–'+r.end+' · '+r.role;}).join(' · '),'');}).join('')+'<button class="button secondary" id="closeShiftDetail">Fermer</button></section></div>';var close=$('#closeShiftDetail');function dismiss(){root.innerHTML='';document.removeEventListener('keydown',key);b.focus({preventScroll:true});}function key(e){if(e.key==='Escape')dismiss();if(e.key==='Tab'){e.preventDefault();close.focus();}}close.onclick=dismiss;document.addEventListener('keydown',key);close.focus();};});
+  function teamAt(s,d,live){
+    const H=RunnerHandover,now=appNow(),me=selfPersonId(),snap=RunnerPlanning.snapshot(RunnerPlanning.latest(d)?.snapshot||{});
+    let members=[];
+    if(live){
+      const ctx=reliefView(d),pair=H.boundary(ctx,now);
+      if(pair){
+        const rows=ShiftRoster.build(ctx,pair,now);
+        const priority=x=>x.active?0:x.ready?1:2;
+        const seen=new Set();
+        for(const x of rows.sort((a,b)=>priority(a)-priority(b))){
+          if(!x.sh||seen.has(x.id)||x.group==='left'||x.group==='absent'||!x.ready&&x.sh.id!==s.id)continue;
+          seen.add(x.id);
+          const confirmed=x.ready&&!x.st.checkIn&&!x.pending;
+          members.push({id:x.id,name:x.name,post:x.post,caption:x.pending?'À synchroniser':x.st.checkIn?'Arrivé · en attente de poste':x.status,confirmed});
+        }
+      }
+    }else{
+      members=RunnerPlanning.roster(snap,s.id).map(id=>{
+        const person=snap.people.find(x=>x.id===id);
+        const item=shiftsFor(d,id).find(sh=>sh.id===s.id);
+        return {id,name:[person?.firstName,person?.lastName].filter(Boolean).join(' ')||personLabel(id),
+          post:item?.posts.join(' / ')||(person?.role==='referent'?'Référent':'Poste à préciser'),confirmed:true};
+      });
+    }
+    const group=(title,rows)=>rows.length?'<h3>'+esc(title)+'</h3>'+rows.map(m=>'<div class="br-member'+(m.id===me?' br-me':'')+'"><b>'+esc(m.name)+(m.id===me?' · Moi':'')+'</b><small>'+esc([m.post,m.caption&&m.caption!==m.post?m.caption:''].filter(Boolean).join(' · '))+'</small></div>').join(''):'';
+    const current=members.filter(m=>m.confirmed);
+    return (live&&!current.length?'<p>Aucune prise de poste confirmée.</p>':'')+group(live?'Équipe en place':'Équipe du créneau',current)+
+      group('Arrivées et présences à confirmer',members.filter(m=>!m.confirmed))||'<p>Équipe à préciser.</p>';
+  }
+  function shiftCard(s,d,live=false){
+    const sub=live?'Équipe en place':(s.posts||shiftsFor(d,selfPersonId()).find(x=>x.id===s.id)?.posts||[]).join(' / ')||s.name;
+    return '<details class="br-shift" data-fold="shift" name="personal-shifts"><summary data-personal-shift="'+esc(s.id)+'"><span><b>'+esc(friendlyDay(s.date))+'</b><strong>'+esc(s.start+'–'+s.end)+'</strong><small>'+esc(sub||'')+'</small></span></summary><div class="br-team">'+teamAt(s,d,live)+'</div></details>';
+  }
+  function wirePersonalShifts(){
+    const items=Array.from(document.querySelectorAll('#pageContent .br-shift'));
+    items.forEach(item=>{
+      if(item.querySelector('summary').dataset.personalShift===state.expandedShift)item.open=true;
+      item.ontoggle=()=>{
+        if(!item.isConnected)return;
+        const id=item.querySelector('summary').dataset.personalShift;
+        if(item.open){
+          state.expandedShift=id;
+          for(const other of items)if(other!==item)other.open=false;
+          const top=item.getBoundingClientRect().top;
+          if(top<0)item.scrollIntoView({block:'start'});
+        }else if(state.expandedShift===id)state.expandedShift='';
+      };
+    });
   }
   function renderMyShifts(c,d){
-    var ids=personalAssignments(d).map(function(a){return a.shiftId;});
-    var rows=activeRows(d,'shifts').filter(function(s){return ids.indexOf(s.id)>=0;}).sort(function(a,b){return period(a)[0]-period(b)[0];});
-    c.innerHTML=card('Mes créneaux',rows.map(function(s){return shiftCard(s,d);}).join('')||'<p>Aucun créneau publié.</p>');
-    wirePersonalShifts(d);
+    const rows=shiftsFor(d,selfPersonId());
+    c.innerHTML=card('Mes créneaux',rows.map(s=>shiftCard(s,d)).join('')||'<p>Aucun créneau attribué dans le planning publié.</p>');
+    wirePersonalShifts();
   }
-
-  function renderContacts(c,d) {
-    var people=activeRows(d,'people').slice().sort(function(a,b){return String(a.firstName).localeCompare(String(b.firstName),'fr');}), refs=people.filter(function(p){return p.role==='referent';}), others=people.filter(function(p){return p.role!=='referent';});
-    function call(p){return p.phone?'<a class="button secondary" href="tel:'+esc(String(p.phone).replace(/[^+0-9]/g,''))+'" aria-label="Appeler '+esc([p.firstName,p.lastName].join(' '))+'">☎</a>':'';}
-    c.innerHTML=card('Référents','<div class="contact-ref-grid">'+refs.map(function(p){return '<div class="contact-ref">'+photo(p)+'<b>'+esc(p.firstName)+'</b>'+call(p)+'</div>';}).join('')+'</div>')+'<input class="search" id="contactSearch" type="search" placeholder="Rechercher un bénévole…" aria-label="Rechercher un bénévole">'+card('Bénévoles',others.map(function(p){var assignments=activeRows(d,'assignments').filter(function(a){return a.personId===p.id;});return '<div class="contact-compact" data-contact-name="'+esc([p.firstName,p.lastName].join(' ').toLowerCase())+'"><details><summary>'+photo(p)+'<b>'+esc([p.firstName,p.lastName].join(' '))+'</b></summary>'+assignments.map(function(a){var s=shift(a.shiftId)||{};return listRow(s.date||'',s.name||'Créneau','');}).join('')+(assignments.length?'':'<p>Aucun créneau publié.</p>')+(p.email?'<a class="button secondary" href="mailto:'+esc(p.email)+'">Écrire</a>':'')+'</details>'+call(p)+'</div>';}).join(''));
-    var search=$('#contactSearch');if(search)search.oninput=function(){var q=search.value.toLowerCase().trim();Array.prototype.forEach.call(document.querySelectorAll('[data-contact-name]'),function(row){row.hidden=row.dataset.contactName.indexOf(q)<0;});};
+  function addressButtons(p,team=false){
+    const name=esc([p.firstName,p.lastName].filter(Boolean).join(' ')),number=String(p.phone||'').replace(/[^+0-9]/g,'');
+    function route(type,text){
+      const attrs=number&&!state.testMode?'href="'+type+':'+esc(number)+'"':'type="button" data-phone="'+type+'" data-id="'+esc(p.id)+'"';
+      const tag=attrs.startsWith('href')?'a':'button';
+      return '<'+tag+' class="br-quick" '+attrs+' aria-label="'+text+' · '+name+'">'+navIcon(type)+text+'</'+tag+'>';
+    }
+    const mobile=(number||p.canCall||(p.canCall===undefined&&state.role==='benevole'&&!p.phone&&p.id!==selfPersonId())||state.testMode)?route('sms','SMS')+route('tel','Appeler'):'<small class="br-no-phone">Sans numéro</small>';
+    const email=p.email&&!state.testMode?'<a class="br-quick" href="mailto:'+esc(p.email)+'" aria-label="Écrire à '+name+'">'+navIcon('messages')+'Mail</a>':state.testMode?route('mail','Mail'):'';
+    const plan='<button type="button" class="br-quick" data-person-plan="'+esc(p.id)+'" aria-label="Planning de '+name+'">'+navIcon('planning')+'Planning</button>';
+    return team?email+mobile+plan:mobile;
+  }
+  function wireContactActions(c,d){
+    c.querySelectorAll('[data-person-plan]').forEach(b=>b.onclick=()=>{
+      const id=b.dataset.personPlan;
+      adminModal('Planning de '+personLabel(id),personSchedule(d,id),'');
+      $('#uxCancel').textContent='Fermer';
+    });
+    c.querySelectorAll('[data-phone]').forEach(b=>b.onclick=async()=>{
+      if(state.testMode){notice('Mode test · aucun appel ni message réel.','info');return;}
+      if(!navigator.onLine){notice('Reconnecte-toi pour obtenir ce numéro.','error');return;}
+      const action=b.dataset.phone,id=b.dataset.id;
+      if(!['tel','sms'].includes(action))return;
+      b.disabled=true;b.setAttribute('aria-busy','true');
+      try{
+        const result=await Transport.read('runnerContact',{personId:id});
+        if(!b.isConnected)return;
+        if(!/^\+?[0-9]{6,15}$/.test(result?.phone))throw Error('Numéro indisponible.');
+        const url=action+':'+result.phone;
+        b.disabled=false;
+        const link=document.createElement('a');
+        link.className=b.className;link.href=url;link.innerHTML=b.innerHTML;
+        link.setAttribute('aria-label',b.getAttribute('aria-label'));
+        b.replaceWith(link);link.click();
+      }catch(err){notice(err.message||'Numéro indisponible.','error');}
+      finally{b.disabled=false;b.removeAttribute('aria-busy');}
+    });
+  }
+  function renderContacts(c,d){
+    const people=activeRows(d,'people').filter(p=>p.status!=='Désisté').sort((a,b)=>String(a.firstName).localeCompare(String(b.firstName),'fr'));
+    const fold=t=>t.toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    function list(title,rows){
+      return rows.length?'<article class="card br-directory"><h2>'+title+'</h2>'+rows.map(p=>{
+        const name=[p.firstName,p.lastName].filter(Boolean).join(' ');
+        return '<div class="br-contact" data-contact-name="'+esc(fold(name))+'"><details name="contacts"><summary>'+photo(p)+'<b>'+esc(name)+'</b></summary><div class="br-schedule">'+personSchedule(d,p.id)+
+          (p.email&&!state.testMode?'<a class="button secondary" href="mailto:'+esc(p.email)+'">Écrire par e-mail</a>':'')+'</div></details><div class="br-contact-tools">'+addressButtons(p)+'</div></div>';
+      }).join('')+'</article>':'';
+    }
+    c.innerHTML='<input class="search" id="contactSearch" type="search" placeholder="Rechercher un nom" aria-label="Rechercher un contact"><p class="br-contact-empty" hidden>Aucun contact trouvé.</p>'+
+      list('Référents',people.filter(p=>p.role==='referent'))+list('Bénévoles',people.filter(p=>p.role!=='referent'));
+    const search=$('#contactSearch');
+    search.oninput=()=>{
+      const term=fold(search.value);
+      c.querySelectorAll('[data-contact-name]').forEach(row=>row.hidden=!row.dataset.contactName.includes(term));
+      c.querySelectorAll('.br-directory').forEach(section=>section.hidden=!section.querySelector('[data-contact-name]:not([hidden])'));
+      c.querySelector('.br-contact-empty').hidden=!!c.querySelector('[data-contact-name]:not([hidden])');
+    };
+    wireContactActions(c,d);
   }
 
   /* Rôles, préparation et suivi terrain. Toutes les écritures sensibles sont
@@ -1227,16 +1366,15 @@
     var ref=state.role==='referent', now=appNow(), ids=personalAssignments(d).map(function(a){return a.shiftId;});
     var shifts=activeRows(d,'shifts').filter(function(s){return ref||ids.includes(s.id);}).sort(function(a,b){return period(a)[0]-period(b)[0];});
     var current=shifts.find(function(s){var p=period(s);return p[0]<=now&&now<p[1];}), next=shifts.find(function(s){return period(s)[0]>now;}), chosen=current||(!ref&&next), body='';
-    if(current)body='<p><strong>'+esc(ref?'Changement de shift dans '+durationText(period(current)[1]-now):'En poste jusqu’à '+current.end)+'</strong></p>';
+    if(current)body=ref?'<button class="br-countdown" data-terrain-shift="'+esc(current.id)+'"><span>Changement de shift <b>dans '+esc(durationText(period(current)[1]-now))+'</b></span><span aria-hidden="true">›</span></button>':'<p><strong>En poste jusqu’à '+esc(current.end)+'</strong></p>';
     else if(!ref&&next){
       var parisDay=function(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(t));};
       var day=parisDay(period(next)[0]), today=parisDay(now), tomorrow=parisDay(now+86400000);
-      body='<p><strong>Mon prochain créneau '+esc(day===today?'dans '+durationText(period(next)[0]-now):day===tomorrow?'demain':friendlyDay(day))+'</strong></p>';
+      body=day===today||day===tomorrow?'<p><strong>'+esc(day===today?'Dans '+durationText(period(next)[0]-now):'Demain')+'</strong></p>':'';
     }else body='<p>'+(ref?'Aucun créneau en cours.':'Aucun créneau publié à venir.')+'</p>';
-    if(chosen)body+=ref?'<button class="person-row" data-terrain-shift="'+esc(chosen.id)+'"><span>'+esc(chosen.name+' · '+chosen.start+'–'+chosen.end)+'</span><span>›</span></button>':shiftCard(chosen,d);
+    if(chosen)body+=shiftCard(chosen,d,ref);
     var msgs=activeRows(d,'messages').slice(-3).reverse();
-    c.innerHTML=card('Créneau en cours',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false)+(d.config&&(d.config.formOpen||submittedForm(d,selfPersonId())||d.config.formReceived)&&state.role!=='vehicles'?'<button class="button primary" data-page="form">Mon formulaire de disponibilités</button>':'');
-    if(state.role==='benevole')c.insertAdjacentHTML('beforeend','<button class="button secondary wide" data-page="vehicles">Véhicules</button>');
+    c.innerHTML=card(current||ref?'Créneau en cours':next?'Prochain créneau':'Mes créneaux',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false);
     wireManagement();wireNav();wirePersonalShifts(d);
   }
   /* Suivi unifié : seule REPONSES_FORMULAIRE décide si un bénévole a répondu.
@@ -1544,6 +1682,12 @@
     const key=[state.user.id,d.config.epoch,d.config.year,state.testMode,currentPair?.to.id].join('/');
     if(key!==reliefBoard.key)reliefBoard={key,view:'people',query:'',filter:''};
     reliefCleanup=ScreenHandover.mount(c,reliefView(d),{board:reliefBoard,sending:!state.testMode&&reliefPending.some(r=>r.state==='pending'),failed:!state.testMode&&reliefPending.some(r=>r.state!=='pending'),now:appNow,esc:esc,save:saveRelief,fleet:terrainAction,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;state.fleetFromShift=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
+    const title=c.querySelector('.rp-head h2');
+    if(title&&currentPair){
+      const start=RunnerHandover.period(currentPair.to)[0];
+      title.insertAdjacentHTML('beforeend','<small class="br-timer" data-start="'+start+'"></small>');
+      tickRelief();
+    }
     var failed=(state.testMode?[]:reliefPending).filter(function(r){return r.state!=='pending';});
     function actionLabel(r){
       const p=r.payload||{},v=(d.vehicles||[]).find(x=>x.id===p.vehicleId);
@@ -1610,15 +1754,17 @@
     const manager=['referent','admin'].includes(state.role),focus=state.role==='referent'&&state.fleetFromShift;
     const vehicles=(d.vehicles||[]).filter(v=>!v.deleted);
     if(focus)vehicles.sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
-    const back=focus?'<button class="button secondary" data-page="terrain">Retour aux relèves</button>':manager?'':'<button class="button secondary" data-page="home">Accueil</button>';
+    const back=focus?'<button class="button secondary" data-page="terrain">Retour aux relèves</button>':'';
     const pendingFor=v=>state.testMode?{}:fleetPending[v.id]||{};
     const fuelFor=v=>(d.incidents||[]).find(i=>i.vehicleId===v.id&&!i.deleted&&i.type==='Plein à faire'&&i.status!=='Clos');
+    const damagesFor=v=>(d.incidents||[]).filter(i=>i.vehicleId===v.id&&!i.deleted&&i.type==='Casse'&&i.status!=='Clos');
     const letter=v=>v.letter||(/^[A-Z]$/.test(String(v.id))?v.id:'—');
     const label=v=>'Véhicule '+(letter(v)==='—'?v.plate:letter(v));
     function fleetCard(v){
       const p=pendingFor(v),queued=!!Object.keys(p).length;
       const fuel=!!(p.fuel||v.fuelAlert||fuelFor(v)),faults=RunnerHandover.breakdowns(d,v);
       const broken=!!(p.panne||v.breakdownAlert||faults.length);
+      const damages=damagesFor(v),damage=!!(damages.length||v.damageAlert||p.damage);
       const off=v.active===false||p.active===false;
       const status=v.sourceReturned?'Restitué':broken?'En panne':off?'Hors service':'En service';
       const disabled=off||broken||v.sourceReturned;
@@ -1626,14 +1772,16 @@
       const chips=[];
       if(broken&&off)chips.push('Hors service');
       if(fuel)chips.push('Plein demandé');
+      if(damage)chips.push(damages.length>1?damages.length+' casses signalées':'Casse signalée');
       if(queued)chips.push('Envoi en attente');
       function action(key,icon,text,style='',locked=false){
         return '<button type="button" class="car-action '+style+'" data-fleet="'+key+'" data-id="'+esc(v.id)+'" aria-label="'+esc(text+' · '+label(v))+'"'+(queued||locked?' disabled':'')+'>'+vehicleIcon(icon)+'<span>'+esc(text)+'</span></button>';
       }
       let buttons='';
       if(!v.sourceReturned){
-        buttons+=fuel?action('fuelDone','fuel',manager&&fuelFor(v)?'Plein fait':'Plein signalé','car-fuel',!manager||!fuelFor(v)):action('fuel','fuel','Carburant');
+        buttons+=fuel?action('fuelDone','fuel',manager&&fuelFor(v)?'Plein fait':'Plein signalé','car-fuel',!manager||!fuelFor(v)):action('fuel','fuel','Essence');
         buttons+=broken?action('repair','repair',manager&&faults.length?'Réparer':'En panne','car-repair',!manager||!faults.length):action('breakdown','repair','Panne');
+        buttons+=damage&&manager&&damages.length?action('damageDone','damage','Gérer la casse','car-repair'):action('damage','damage',damage?'Autre casse':'Casse');
         if(manager)buttons+=off?action('availability','start',broken?'Hors service':'Réactiver','car-enable',broken):action('availability','stop','Mettre HS');
       }
       return '<article class="card fleet-card'+(focus===v.id?' fleet-selected':'')+'"><div class="fleet-heading">'+
@@ -1671,6 +1819,17 @@
           '<button class="button secondary" id="anotherFault">Signaler une autre panne</button>';
         confirmLabel='Confirmer la réparation';
         operation=()=>closePayload(faults[Number($('#repairChoice')?.value||0)]);
+      }else if(key==='damage'){
+        message='<p>Signale un dégât matériel. Le véhicule garde son état actuel. S’il ne peut plus rouler, signale aussi une panne.</p>'+detail;
+        confirmLabel='Signaler la casse';
+        operation=()=>['incident',{vehicleId:v.id,type:'Casse',description:$('#fleetDescription').value.trim()}];
+      }else if(key==='damageDone'&&manager&&damagesFor(v).length){
+        const reports=damagesFor(v);
+        const info=i=>[i.description||'Casse signalée',i.personId&&personLabel(i.personId),i.at&&new Date(i.at).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})].filter(Boolean).join(' · ');
+        message=(reports.length===1?'<p>'+esc(info(reports[0]))+'</p>':'<label>Signalement à clôturer<select id="damageChoice">'+reports.map((i,n)=>'<option value="'+n+'">'+esc(info(i))+'</option>').join('')+'</select></label>')+
+          '<p>La clôture ne change ni la panne ni la mise hors service.</p><button class="button secondary" id="anotherDamage">Signaler une autre casse</button>';
+        confirmLabel='Clôturer la casse';
+        operation=()=>closePayload(reports[Number($('#damageChoice')?.value||0)]);
       }else if(key==='availability'&&manager){
         if(off&&(faults.length||v.breakdownAlert))return;
         if(off&&RunnerHandover.reservedA(v,appNow())){notice('Le véhicule A est réservé de 19 h à 22 h.','info');return;}
@@ -1683,6 +1842,8 @@
         const [action,payload]=operation();
         submitTask(btn,()=>terrainAction(action,payload).then(()=>{close();render();}));
       });
+      const extra=$('#anotherDamage');
+      if(extra)extra.onclick=()=>confirmFleet(v,'damage');
       const more=$('#anotherFault');
       if(more)more.onclick=()=>confirmFleet(v,'breakdown');
     }
@@ -1690,15 +1851,17 @@
   }
   function renderVehicles(c,d) {
     if(['referent','benevole'].includes(state.role)){renderFleet(c,d);return;}
-    if(state.role==='admin'&&state.adminVehicleView){c.innerHTML=state.testMode?card('Véhicules','<p>La version test Runner ne se connecte pas aux dossiers réels de l’application Véhicules.</p>'): '<iframe class="vehicles-app" title="Administration Véhicules" src="https://runner-fb.github.io/beauregard-vehicules/?runnerAdmin=1&amp;embedded=1" allow="camera"></iframe>';return;}
+    if(state.role==='admin'&&state.adminVehicleView){
+      if(state.testMode){renderFleet(c,d);c.insertAdjacentHTML('afterbegin','<h2>Parc auto · véhicules de test</h2>');return;}
+      c.innerHTML='<iframe class="vehicles-app" title="Administration Véhicules" src="https://runner-fb.github.io/beauregard-vehicules/?runnerAdmin=1&amp;embedded=1" allow="camera"></iframe>';return;}
     if(state.role==='admin'&&!state.adminVehicleView){renderVehicleNeeds(c,d);return;}
 
     var rows=activeRows(d,'vehicles'), v=(d.vehicles||[]).find(function(x){return x.id===state.vehicleId&&!x.deleted;});
     if(!v) {c.innerHTML=(state.role==='admin'?vehicleSettings(d):'')+(state.role==='vehicles'?'<a class="button primary" href="./reception.html">Réception / retour véhicule</a>':'')+(d.vehicles||[]).filter(function(x){return !x.deleted;}).map(function(x){return '<button class="card person-row" data-vehicle="'+esc(x.id)+'"><span class="person-main"><b>'+esc(x.plate||'Véhicule')+'</b><small>'+esc([x.make,x.model].filter(Boolean).join(' '))+'</small></span><span class="badge">'+(x.active===false?'HS':'En service')+'</span></button>';}).join('');if(!c.innerHTML)c.innerHTML=empty('Aucun véhicule','Les véhicules reçus apparaîtront ici.');wireManagement();wireVehicleSettings();return;}
     var manager=state.role==='admin'||state.role==='referent';
     c.innerHTML=(state.role==='admin'?vehicleSettings(d):'')+'<button class="button secondary" id="vehiclesBack">‹ Tous les véhicules</button>'+card(v.plate,[['Marque',v.make],['Modèle',v.model],['Type',v.type],['Couleur',v.color],['État',v.active===false?'Hors service':'En service'],['Essence',v.fuelAlert?'Plein à faire':'Aucune alerte']].map(function(x){return listRow(x[0],x[1]||'Non renseigné','');}).join(''))+
-      card('Pannes et essence',(d.incidents||[]).filter(function(i){return i.vehicleId===v.id&&!i.deleted;}).map(function(i){return listRow(i.type,i.description||'',i.status)+(manager&&i.status!=='Clos'?'<button class="button secondary" data-incident-close="'+esc(i.id)+'">'+(i.type==='Plein à faire'?'Plein effectué':'Clore l’incident')+'</button>':'');}).join('')||'<p>Aucun signalement.</p>')+
-      (manager?'<form id="incidentForm" class="form-grid"><input type="hidden" name="vehicleId" value="'+esc(v.id)+'"><label>Signalement<select name="type"><option>Panne</option><option>Plein à faire</option><option>Autre</option></select></label><label>Description<textarea name="description"></textarea></label><button class="button primary">Enregistrer le signalement</button></form>':'')+
+      card('Pannes, casse et essence',(d.incidents||[]).filter(function(i){return i.vehicleId===v.id&&!i.deleted;}).map(function(i){return listRow(i.type,i.description||'',i.status)+(manager&&i.status!=='Clos'?'<button class="button secondary" data-incident-close="'+esc(i.id)+'">'+(i.type==='Plein à faire'?'Plein effectué':'Clore l’incident')+'</button>':'');}).join('')||'<p>Aucun signalement.</p>')+
+      (manager?'<form id="incidentForm" class="form-grid"><input type="hidden" name="vehicleId" value="'+esc(v.id)+'"><label>Signalement<select name="type"><option>Panne</option><option>Casse</option><option>Plein à faire</option><option>Autre</option></select></label><label>Description<textarea name="description"></textarea></label><button class="button primary">Enregistrer le signalement</button></form>':'')+
       card('Réceptions et retours — consultation',(d.receptions||[]).filter(function(r){return r.vehicleId===v.id||String(r.plate).replace(/[^A-Z0-9]/gi,'').toUpperCase()===String(v.plate).replace(/[^A-Z0-9]/gi,'').toUpperCase();}).map(function(r){return '<details><summary>'+esc((r.direction||'Réception')+' · '+(r.status||'')+' · '+(r.createdAt||r.at||''))+'</summary>'+receptionDetails(r)+(r.pdfUrl&&/^https:\/\//.test(r.pdfUrl)?'<a class="button secondary" target="_blank" rel="noopener" href="'+esc(r.pdfUrl)+'">Voir le constat PDF</a>':'')+'</details>';}).join('')||'<p>Aucun constat disponible.</p>');wireManagement();wireVehicleSettings();
   }
   function submittedForm(d,id){
@@ -1728,7 +1891,7 @@
     if(!p){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
     var old=(d.forms||[]).find(f=>currentForm(f,d,p.id))||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
     const sent=submittedForm(d,p.id);
-    if(state.role!=='admin' && (sent || (state.role==='benevole' && (d.config.formReceived || d.responseStats?.receivedIds?.includes(p.id))))){
+    if(state.role!=='admin' && (sent || (state.authRole!=='admin'&&d.config.formReceived) || d.responseStats?.receivedIds?.includes(p.id))){
       renderSubmittedForm(c,d,p,sent||old);
       return;
     }
@@ -1740,11 +1903,11 @@
     box.querySelector('.runner-partners').insertAdjacentHTML('beforebegin','<p>Tu peux choisir jusqu’à deux bénévoles.</p>');
     box.addEventListener('change',limitPartners);limitPartners();
     $('#volunteerForm [data-final-note]').before(box);box.querySelector('[data-partner-search]').oninput=e=>{const q=e.target.value.toLocaleLowerCase('fr');box.querySelectorAll('.check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(q);});};
-    if(state.role==='benevole'&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
+    if(['benevole','referent'].includes(state.role)&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
       const token=String(d.config.year)+'/'+p.id;
       if(state.formStarted!==token){state.startingForm=true;Transport.mutate('formStart',{personId:p.id}).then(()=>{state.formStarted=token;}).catch(()=>{}).finally(()=>{state.startingForm=false;});}
     }
-    if(state.role==='benevole'&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
+    if(['benevole','referent'].includes(state.role)&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
   }
   function wireManagement() {
     function clicks(selector, fn) {Array.prototype.forEach.call(document.querySelectorAll(selector),function(b){b.onclick=function(){return fn(b);};});}
@@ -1805,12 +1968,15 @@
     var ts=$('#terrainShift');if(ts)ts.onchange=function(){state.terrainShift=ts.value;render();};
     var incident=$('#incidentForm');if(incident)incident.onsubmit=function(e){e.preventDefault();submitTask(incident.querySelector('button'),function(){return terrainAction('incident',{vehicleId:field(incident,'vehicleId'),type:field(incident,'type'),description:field(incident,'description')});});};
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
-    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
+    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(['benevole','referent'].includes(state.role)){
         const saved=result?.row;
         if(saved && currentForm(saved,state.data,formPerson)){
           state.data.forms=(state.data.forms||[]).filter(f=>!currentForm(f,state.data,formPerson)).concat(saved);
         }
-        state.data.config.formReceived=true;saveLocal();go(location.hash==='#validation'?'planning':location.hash==='#messages'?'messages':'home');}notice('Tes disponibilités ont bien été enregistrées. Nous te préviendrons dès que ton planning provisoire sera disponible !','success');});});};
+        state.data.config.formReceived=true;saveLocal();
+        const fromMail=location.hash==='#validation'||location.hash==='#demandes';
+        if(fromMail)state.reviewPage=location.hash==='#validation'?'review':'requests';
+        go(fromMail?'planning':location.hash==='#messages'?'messages':'home');}notice('Tes disponibilités ont bien été enregistrées. Nous te préviendrons dès que ton planning provisoire sera disponible !','success');});});};
   }
 
   // Uniquement des repères de navigation. Aucun champ saisi ou panneau de confirmation.
@@ -1826,7 +1992,7 @@
       if(!session || state.sessionExpires!==session.expires)return;
       const view={
         id:state.user.id,expires:session.expires,edition:String(state.data.config.year),
-        auth:state.authRole,role:state.role,page:state.page,tab:state.reviewPage||'mine',
+        auth:state.authRole,role:state.role,page:state.page,tab:state.reviewPage||'all',
         fleet:!!state.adminVehicleView,day:state.planDay||''
       };
       sessionStore().setItem(resumeKey,JSON.stringify(view));
@@ -1844,13 +2010,20 @@
       state.adminVehicleView=!!(role==='admin' && back.fleet && back.page==='vehicles');
       state.page=back.page;
       if(state.page==='planning'){
-        if(['mine','all','review'].includes(back.tab) ||
+        if(['mine','all','review','requests'].includes(back.tab) ||
             (back.tab==='track' && ['admin','referent'].includes(role)) ||
             (back.tab==='work' && role==='admin'))state.reviewPage=back.tab;
         if((state.data.shifts||[]).some(x=>x.date===back.day))state.planDay=back.day;
       }
     }catch(_){}
   }
+  window.addEventListener('hashchange',()=>{
+    if(!state.user||!['#validation','#demandes','#planning','#messages'].includes(location.hash))return;
+    if(!canLeave())return;
+    if(location.hash==='#messages'){go('messages');return;}
+    state.reviewPage=location.hash==='#validation'?'review':location.hash==='#demandes'?'requests':'all';
+    go('planning');
+  });
   window.addEventListener('pagehide',saveScreen);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)saveScreen();});
   function start(resume) {
@@ -1859,9 +2032,10 @@
     if(resume)resumeScreen();
     resumeAfterUpdate();
     // Une invitation, une notification ou le formulaire obligatoire est prioritaire.
-    if(location.hash==='#planning'){state.page='planning';state.reviewPage='mine';}
+    if(location.hash==='#planning'){state.page='planning';state.reviewPage='all';}
     if(location.hash==='#messages')state.page='messages';
     if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
+    if(location.hash==='#demandes'){state.page='planning';state.reviewPage='requests';}
     if(needsForm())state.page='form';
     hideBoot();
     var l = $("#loginScreen"); if (l) l.classList.add("hidden");
@@ -2028,6 +2202,8 @@
     else if(action==='validate'){d.config.validated=true;}
     else if(action==='reopen'){d.config.validated=false;}
     else if(action==='publish'){row=RunnerPlanning.publish(d,{id:selfPersonId()},p,'demo-'+Transport.requestId(),new Date(appNow()).toISOString());}
+    else if(action==='runnerRequest'){RunnerPlanning.request(d,{id:selfPersonId()},p,'demande-'+Transport.requestId(),new Date(appNow()).toISOString());}
+    else if(action==='runnerResolve'&&p.requestId){RunnerPlanning.resolveRequest(d,{id:selfPersonId()},p,new Date(appNow()).toISOString());}
     else if(action==='runnerReview'){RunnerPlanning.respond(d,{id:selfPersonId()},p,new Date(appNow()).toISOString());}
     else if(action==='runnerResolve'){const v=RunnerPlanning.latest(d).reviews[p.personId].days[p.date];v.handledAt=new Date(appNow()).toISOString();}
     else if(action==='runnerRemind'){return {count:0};}
@@ -2041,11 +2217,12 @@
     else if(action==='ack'){var t=d.terrain.find(function(x){return x.id===p.id;});if(!t)throw Error('Modification absente.');t.acknowledged=true;t.ackAt=new Date(appNow()).toISOString();t.ackBy=selfPersonId();t.direct=state.role!=='benevole';}
 
     else if(action==='assignVehicleLetter'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(p.vehicleId&&!v)throw Error('Véhicule absent.');d.vehicles.forEach(function(x){if(x.letter===p.letter)x.letter='';});if(v)v.letter=p.letter;}
-    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,title:p.type+' · '+v.plate,body:p.description||(p.type==='Panne'?'Panne signalée':'Besoin d’essence'),audience:'referents',targets:{referents:true},priority:'Important'});}
+    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':p.type==='Casse'?'damageAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,title:p.type+' · '+v.plate,body:p.description||(p.type==='Panne'?'Panne signalée':p.type==='Casse'?'Casse signalée':'Besoin d’essence'),audience:'referents',targets:{referents:true},priority:'Important'});}
     else if(action==='closeIncident'){var incident=d.incidents.find(function(x){return x.id===p.id;});if(incident){
       incident.status='Clos';const vehicle=d.vehicles.find(v=>v.id===incident.vehicleId);
       if(vehicle){
         vehicle.breakdownAlert=!!RunnerHandover.breakdowns(d,vehicle).length;
+        vehicle.damageAlert=d.incidents.some(i=>i.vehicleId===vehicle.id&&!i.deleted&&i.type==='Casse'&&i.status!=='Clos');
         vehicle.fuelAlert=d.incidents.some(i=>i.vehicleId===vehicle.id&&!i.deleted&&i.type==='Plein à faire'&&i.status!=='Clos');
       }
     }}
@@ -2082,7 +2259,7 @@
   function adminModal(title,body,confirmLabel,onConfirm){
     var root=$('#modalRoot'),previous=document.activeElement;
     root.innerHTML='<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="uxDialogTitle" tabindex="-1"><div class="modal-head"><h2 id="uxDialogTitle">'+esc(title)+'</h2><button class="button secondary" id="uxClose" aria-label="Fermer">✕</button></div>'+body+'<div class="modal-actions"><button class="button secondary" id="uxCancel">Annuler</button>'+(confirmLabel?'<button class="button primary" id="uxConfirm">'+esc(confirmLabel)+'</button>':'')+'</div></section></div>';
-    function close(){root.innerHTML='';if(previous&&previous.isConnected)previous.focus();}
+    function close(){root.innerHTML='';if(previous&&previous.isConnected)previous.focus({preventScroll:true});}
     $('#uxClose').onclick=close;$('#uxCancel').onclick=close;
     var dialog=root.querySelector('.modal');dialog.focus();
     dialog.onkeydown=function(e){if(e.key==='Escape'){e.stopPropagation();close();}if(e.key==='Tab'){var els=Array.from(dialog.querySelectorAll('button,input,select,textarea,a[href]')).filter(function(x){return !x.disabled;});var first=els[0],last=els[els.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};
@@ -2098,11 +2275,12 @@
     c.prepend(box);function update(){var p=ps.find(function(p){return p.id===$('#previewPerson').value;})||{firstName:'{Prénom}'};$('#questionsPreview').innerHTML=questionsPreview(d,p);$('#formMailPreview').textContent=AdminUX.formMail(d.config||{},p);}$('#previewPerson').onchange=update;update();
   }
   function currentForm(f,d,id){return !f.deleted && f.personId===id && (!f.edition||String(f.edition)===String(d.config.year));}
-  function needsForm(){
+  function needsForm(){return state.role==='benevole'&&formPending();}
+  function formPending(){
     const d=state.data;
-    if(state.role!=='benevole'||!d?.config?.formOpen||!(d.config.formSlots||d.shifts)?.some(s=>!s.deleted&&s.active!==false&&!s.brunch))return false;
+    if(!['benevole','referent'].includes(state.role)||!d?.config?.formOpen||!(d.config.formSlots||d.shifts)?.some(s=>!s.deleted&&s.active!==false&&!s.brunch))return false;
     const id=selfPersonId();
-    if(d.config.formReceived || submittedForm(d,id) || d.responseStats?.receivedIds?.includes(id))return false;
+    if((state.authRole!=='admin'&&d.config.formReceived) || submittedForm(d,id) || d.responseStats?.receivedIds?.includes(id))return false;
     const close=Date.parse(d.config.closeAt);
     const started=(d.forms||[]).some(f=>currentForm(f,d,id)&&Date.parse(f.startedAt)<close);
     return Number.isFinite(close) && appNow()<=close+(started?1800000:0);
@@ -2122,12 +2300,16 @@
   }
   function showActions(c,d){
     const pub=RunnerPlanning.latest(d),r=pub?.reviews?.[selfPersonId()],rows=[];
-    if(needsForm())rows.push(['Compléter ton formulaire de disponibilités','form','Prioritaire',d.config.closeAt]);
+    if(formPending())rows.push(['Compléter ton formulaire de disponibilités','form','Prioritaire',d.config.closeAt]);
     if(r&&!r.sentAt)rows.push([Object.values(r.days).some(x=>x.changed)?'Confirmer une modification de ton planning':'Valider ton planning '+(pub.mode==='draft'?'provisoire':'définitif'),'review',r.urgent?'Urgent':'À faire',pub.deadline]);
     (d.messages||[]).filter(m=>!m.deleted && (m.requiresAck||m.ackRequired||m.priority==='Important'||m.priority==='Urgent')&&!m.publicationId && !(d.reads||[]).some(a=>a.messageId===m.id && a.personId===selfPersonId())).forEach(m=>rows.push([m.title,'messages',m.priority||'Important',m.to]));
+    if(state.role==='referent'){
+      const todo=(state.testMode?RunnerPlanning.requests(d):d.config.runnerRequests||[]).filter(x=>!x.handledAt);
+      if(todo.length)rows.push(['Traiter les demandes de planning ('+todo.length+')','track','À faire']);
+    }
     if(!rows.length)return;
-    const box=document.createElement('section');box.className='card';box.innerHTML='<h2>Tes actions à effectuer</h2>'+rows.map(([label,where,priority,limit])=>'<p><button class="button secondary" data-action-link="'+esc(where)+'">'+esc(label)+'</button> '+esc(priority)+(limit?' · '+esc(new Date(limit).toLocaleDateString('fr-FR')):'')+'</p>').join('');
-    c.prepend(box);box.onclick=e=>{const b=e.target.closest('[data-action-link]');if(!b)return;const dest=b.dataset.actionLink;if(dest==='review')state.reviewPage='review';go(dest==='review'?'planning':dest);};
+    const box=document.createElement('section');box.className='card br-actions';box.innerHTML='<h2>Tes actions à effectuer</h2>'+rows.map(([label,where,priority,limit])=>'<p><button class="button secondary" data-action-link="'+esc(where)+'">'+esc(label)+'</button> '+esc(priority)+(limit?' · '+esc(new Date(limit).toLocaleDateString('fr-FR')):'')+'</p>').join('');
+    c.prepend(box);box.onclick=e=>{const b=e.target.closest('[data-action-link]');if(!b)return;const dest=b.dataset.actionLink;if(['review','track'].includes(dest)){state.reviewPage=dest;go('planning');}else go(dest);};
   }
   function runnerDialog(title,body,confirm,fn){
     adminModal(title,'<form id="runnerDialogForm">'+body+'</form>',confirm,(close,b)=>{
@@ -2158,7 +2340,7 @@
   }
   function renderPlanning(c,d){
     if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
-    RunnerPlanningUI.mount(c,d,{esc,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'mine',filter:state.reviewFilter,
+    RunnerPlanningUI.mount(c,d,{esc,period,notice,testMode:state.testMode,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'all',filter:state.reviewFilter,
       setFilter:f=>state.reviewFilter=f,setPage:p=>{state.reviewPage=p;saveScreen();},day:friendlyDay,dialog:runnerDialog,
       openOnce:(id,fn)=>{if(state.openingReview===id)return;state.openingReview=id;fn().catch(e=>notice(e.message,'error')).finally(()=>{state.openingReview='';});},
       management:host=>{
@@ -2403,7 +2585,14 @@
     Queue.list().then(function(rows){var host=$('#pendingActions');if(!host)return;host.innerHTML=rows.filter(function(r){return r.authorId===(state.user||{}).id;}).map(function(r){return listRow(({read:'Confirmation de lecture',save:'Enregistrement',incident:'Signalement',closeIncident:'Clôture de signalement'})[r.action]||r.action,new Date(r.at).toLocaleString('fr-FR')+(r.error?' · '+r.error+(r.state==='conflict'?' · À faire arbitrer par l’organisation avant un nouvel envoi.':''):''),r.state==='pending'?'En attente':r.state==='conflict'?'Conflit à résoudre':'Envoi bloqué');}).join('')||'<p>Aucune action en attente.</p>';}).catch(function(e){notice(e.message,'error');});
   }
 
-  function refreshClock(){if(state.user&&boardContact===null&&!document.activeElement?.matches('#findRunner')&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
+  function tickRelief(){
+    const t=$('.br-timer');if(!t||document.hidden)return;
+    const min=Math.ceil((Number(t.dataset.start)-appNow())/60000);
+    const msg=min>0?'Dans '+min+' min':'En cours';
+    if(t.textContent!==msg){t.textContent=msg;t.classList.toggle('live',min<=0);}
+  }
+  setInterval(tickRelief,1000);
+  function refreshClock(){tickRelief();if(state.user&&boardContact===null&&!document.activeElement?.matches('#findRunner')&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
   setInterval(refreshClock,30000);
   setInterval(()=>{if(state.user&&!state.testMode&&!document.hidden&&navigator.onLine&&!state.syncing&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&Date.now()-state.lastSyncAt>25000)syncNow();},30000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshClock();});
@@ -2422,7 +2611,7 @@
       if(!back || back.build!==runnerBuild || back.id!==state.user?.id || back.role!==state.role ||
          Date.now()-back.time>600000 || !NAV[state.role]?.some(item=>item[1]===back.page)) return;
       state.page=back.page;
-      if(back.page==='planning' && ['mine','all','review'].includes(back.tab)) state.reviewPage=back.tab;
+      if(back.page==='planning' && ['mine','all','review','requests'].includes(back.tab)) state.reviewPage=back.tab;
     } catch(_) {}
   }
   function setupRunnerUpdates(){

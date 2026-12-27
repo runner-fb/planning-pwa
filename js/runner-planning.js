@@ -92,5 +92,28 @@ var RunnerPlanning = (function () {
     }
     r.revision++;return r;
   }
-  return {snapshot,roster,duties,latest,publish,respond,status};
+  // Les réclamations sont liées à la version consultée, sans toucher à la validation.
+  function request(s,user,p,op,at){
+    const pub=latest(s),note=String(p.note||'').trim(),shiftId=String(p.shiftId||'');
+    if(!pub||pub.id!==p.publicationId)issue('Le planning a changé. Vérifie la dernière version.');
+    if(!note||note.length>1000)issue('Précise ta demande en 1 à 1 000 caractères.');
+    const snap=snapshot(pub.snapshot||{}),sh=snap.shifts.find(x=>x.id===shiftId);
+    if(shiftId&&(!sh||!roster(snap,shiftId).includes(user.id)))issue('Choisis un de tes créneaux.');
+    const requests=pub.requests||(pub.requests=[]);
+    if(requests.some(r=>r.personId===user.id&&r.shiftId===shiftId&&r.note===note&&!r.handledAt))return;
+    requests.push({id:op,publicationId:pub.id,number:pub.number,personId:user.id,shiftId,
+      date:sh?.date||'',hours:sh?sh.start+'–'+sh.end:'',note,at});
+  }
+  function requests(s){
+    return active(s.publications).filter(v=>!v.edition||String(v.edition)===String(s.config.year))
+      .flatMap(v=>v.requests||[]).sort((a,b)=>b.at.localeCompare(a.at));
+  }
+  function resolveRequest(s,user,p,at){
+    const pub=active(s.publications).find(x=>x.id===p.publicationId&&(!x.edition||String(x.edition)===String(s.config.year)));
+    const task=pub?.requests?.find(x=>x.id===p.requestId&&x.personId===p.personId);
+    if(!task)issue('Cette demande est introuvable. Actualise le planning.');
+    if(!task.handledAt){task.handledAt=at;task.handledBy=user.id;}
+    return pub;
+  }
+  return {snapshot,roster,duties,latest,publish,respond,status,request,requests,resolveRequest};
 })();

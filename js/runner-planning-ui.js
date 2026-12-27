@@ -8,7 +8,8 @@
    const snap=P.snapshot(pub.snapshot||{}),r=pub.reviews&&pub.reviews[me],names=new Map(snap.people.map(p=>[p.id,[p.firstName,p.lastName].filter(Boolean).join(' ')]));
    const label=id=>names.get(id)||id,name=id=>id===me?'<strong class="me">'+e(label(id))+' · Moi</strong>':e(label(id));
    let page=ctx.page,filter=ctx.filter||'Tous';
-   if(page==='review'&&!r)page='mine';
+   if(!['requests','review','track','all'].includes(page)||page==='track'&&!manager||role==='admin'&&page!=='track')page='all';
+   if(page==='review'&&(!r||r.sentAt))page='requests';
    function team(sh){
      const groups={'Conducteurs':[],'Chargeurs':[],'Référents':[],'Autres postes':[]};
      P.roster(snap,sh.id).forEach(id=>{
@@ -23,13 +24,42 @@
      });
      return Object.entries(groups).filter(x=>x[1].length).map(([k,v])=>'<p><b>'+k+'</b><br>'+v.join('<br>')+'</p>').join('');
    }
-   function block(sh,open){return '<details class="card" '+(open?'open':'')+'><summary>'+e(ctx.day(sh.date)+' · '+sh.start+'–'+sh.end)+'</summary>'+team(sh)+'</details>';}
+   function block(sh,open){return '<details class="card br-plan-shift" '+(open?'open':'')+'><summary>'+e(ctx.day(sh.date)+' · '+sh.start+'–'+sh.end)+(P.roster(snap,sh.id).includes(me)?'<span class="br-tag">Moi</span>':'')+'</summary>'+team(sh)+'</details>';}
    function describe(rows){return rows.length?rows.map(s=>e(s.start+'–'+s.end)+' · '+s.segments.map(x=>e([x.start+'–'+x.end,x.role,x.vehicleLabel&&'Véhicule '+x.vehicleLabel].filter(Boolean).join(' · '))).join(', ')).join('<br>'):'Aucun créneau';}
    const slotLabel=id=>{const sh=snap.shifts.find(x=>x.id===id);return sh?[sh.name,sh.start+'–'+sh.end].filter(Boolean).join(' · '):id;};
-   const stage=pub.mode==='draft'?'provisoire':'définitif',tabs=button('Mon planning','mine')+button('Planning général','all')+(r?button('Mes validations','review'):'')+(manager?button('Suivi des validations','track'):'');
+   const stage=pub.mode==='draft'?'provisoire':'définitif',pending=!!r&&!r.sentAt;
+   const tasks=ctx.testMode?P.requests(d):d.config.runnerRequests||[];
+   const personal=tasks.filter(x=>x.personId===me);
+   const open=tasks.filter(x=>!x.handledAt);
+   const stamp=t=>new Date(t).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+   function tabs(){
+     const tab=(label,key)=>button(label,key,'aria-pressed="'+(page===key||key==='requests'&&page==='review')+'"');
+     return tab('Planning général','all')+(role==='admin'?'':tab('Mes demandes','requests'))+(manager?tab('Suivi'+(open.length?' ('+open.length+')':''),'track'):'');
+   }
+   function requestRow(t,manage){
+     const slot=t.date?ctx.day(t.date)+' · '+t.hours:'Planning général';
+     return '<section class="br-ticket"><b>'+e((manage?label(t.personId)+' · ':'')+slot)+'</b><small>'+e('Version '+t.number+' · '+stamp(t.at))+'</small><p class="message-body">'+e(t.note)+'</p>'+
+       (t.handledAt?'<small>Traitée le '+e(stamp(t.handledAt))+'</small>':manage?button('Marquer comme traitée','clearRequest',attr('person',t.personId)+' '+attr('request',t.id)+' '+attr('version',t.publicationId)):'<small>Envoyée · en attente de traitement</small>')+'</section>';
+   }
+   function requestList(){
+     const issues=Object.entries(r?.days||{}).filter(([,v])=>v.state==='problem');
+     return '<section class="card"><h2>Mes demandes</h2>'+
+       (pending?'<p>Ta réponse au planning est encore attendue.</p>'+button('Terminer la validation','review','',true):r?.sentAt?'<p>Réponses transmises le '+e(stamp(r.sentAt))+'.</p>':'')+
+       button('Signaler un problème','request','',!pending)+
+       (issues.length||personal.length?'':'<p class="muted">Aucune demande pour le moment.</p>')+
+       issues.map(([date,v])=>'<div class="br-ticket"><b>'+e(ctx.day(date)+(v.shiftId?' · '+slotLabel(v.shiftId):''))+'</b><p class="message-body">'+e(v.note)+'</p><small>'+(v.handledAt?'Traitée':r.sentAt||v.locked?'Problème signalé':'À transmettre avec tes réponses')+'</small></div>').join('')+
+       personal.map(t=>requestRow(t,false)).join('')+'</section>';
+   }
+   function openRequest(){
+     const mine=snap.shifts.filter(s=>P.roster(snap,s.id).includes(me));
+     ctx.dialog('Signaler un problème','<label>Créneau concerné<select name="shift"><option value="">Demande générale</option>'+
+       mine.map(s=>'<option value="'+e(s.id)+'">'+e(ctx.day(s.date)+' · '+s.start+'–'+s.end)+'</option>').join('')+
+       '</select></label><label>Ta demande<textarea name="note" rows="3" maxlength="1000" required></textarea></label><p>Le référent recevra ta demande. Tes créneaux et tes réponses restent inchangés.</p>',
+       'Envoyer ma demande',f=>act('runnerRequest',{publicationId:pub.id,shiftId:f.elements.shift.value,note:f.elements.note.value}).then(()=>ctx.notice('Ta demande a été envoyée aux référents.')));
+   }
    function review(){
      const entries=Object.entries(r.days),n=entries.filter(([,v])=>v.state!=='pending').length;
-     return '<h2>'+(r.urgent&&!r.sentAt?'Ton planning a été modifié':'Ton planning '+stage)+'</h2><p>Vérifie tes créneaux et découvre avec qui tu vas travailler. Si quelque chose ne te convient pas, signale-le-nous directement.</p><p>'+n+' / '+entries.length+' journées examinées'+(r.sentAt?' · Réponses transmises':'')+'</p>'+
+     return button('‹ Mes demandes','requests')+'<h2>'+(r.urgent&&!r.sentAt?'Ton planning a été modifié':'Ton planning '+stage)+'</h2><p>Vérifie tes créneaux et découvre avec qui tu vas travailler. Si quelque chose ne te convient pas, signale-le-nous directement.</p><p>'+n+' / '+entries.length+' journées examinées'+(r.sentAt?' · Réponses transmises':'')+'</p>'+
        entries.sort().map(([date,v])=>{
          const tag=attr('date',date),shifts=(v.after||[]).map(x=>snap.shifts.find(sh=>sh.id===x.shiftId)).filter(Boolean);
          return '<section class="card"><h3>'+e(ctx.day(date))+'</h3><p>'+({pending:'À valider',ok:'Validé',problem:'Problème signalé'}[v.state])+'</p>'+
@@ -40,7 +70,7 @@
    const statuses=['Validé','Problème signalé','Réponse partielle','Consulté','Non consulté'];
    function tracking(){
      const rows=Object.entries(pub.reviews||{}).sort((a,b)=>Number(!!b[1].urgent&&!b[1].sentAt)-Number(!!a[1].urgent&&!a[1].sentAt)),counts=statuses.map(st=>st+' ('+rows.filter(([,x])=>P.status(x)===st).length+')');
-     return '<h2>Suivi des validations</h2><p>'+e(counts.join(' · '))+'</p>'+(rows.some(([,x])=>x.urgent&&!x.sentAt)?'<p>Modification urgente · '+rows.filter(([,x])=>x.urgent&&!x.sentAt).length+' confirmations attendues</p>':'')+
+     return (tasks.length?'<section class="card"><h2>Demandes à traiter ('+open.length+')</h2>'+open.map(t=>requestRow(t,true)).join('')+(tasks.length>open.length?'<details><summary>Demandes traitées</summary>'+tasks.filter(t=>t.handledAt).map(t=>requestRow(t,true)).join('')+'</details>':'')+'</section>':'')+'<h2>Suivi des validations</h2><p>'+e(counts.join(' · '))+'</p>'+(rows.some(([,x])=>x.urgent&&!x.sentAt)?'<p>Modification urgente · '+rows.filter(([,x])=>x.urgent&&!x.sentAt).length+' confirmations attendues</p>':'')+
        '<label>Afficher<select data-filter>'+['Tous',...statuses,'Avec une remarque'].map(x=>'<option '+(x===filter?'selected':'')+'>'+x+'</option>').join('')+'</select></label>'+button('Relancer les réponses manquantes','remind')+
        rows.filter(([,x])=>filter==='Tous'||P.status(x)===filter||filter==='Avec une remarque'&&Object.values(x.days).some(v=>v.state==='problem')).map(([pid,x])=>{
          const issues=Object.entries(x.days).filter(([,v])=>v.state==='problem');
@@ -53,16 +83,16 @@
      return '<details class="card"><summary>Historique des versions</summary>'+history.map(v=>'<details><summary>'+e('Version '+v.number+' · '+(v.mode==='draft'?'provisoire':'définitif'))+'</summary><p>'+e([v.at?new Date(v.at).toLocaleString('fr-FR'):'',v.author&&label(v.author),v.reason].filter(Boolean).join(' · '))+'</p>'+v.problems.map(q=>'<p>'+e([label(q.personId),ctx.day(q.date),q.shiftId,q.note,q.handledAt?'Traitée':'À traiter'].filter(Boolean).join(' · '))+'</p>').join('')+(v.events||[]).map(ev=>'<p>'+e([new Date(ev.at).toLocaleString('fr-FR'),label(ev.personId),ev.date,({ok:'Validé',problem:'Difficulté signalée',send:'Réponses transmises'})[ev.command],ev.note].filter(Boolean).join(' · '))+'</p>').join('')+'</details>').join('')+'</details><details class="card"><summary>Envois de cette version</summary>'+mail.map(j=>'<p>'+e([label(j.personId),j.kind,j.status,new Date(j.at).toLocaleString('fr-FR')].join(' · '))+'</p>').join('')+'</details>';
    }
    function draw(){
-     host.innerHTML='<div class="runner-plan"><nav class="toolbar" aria-label="Vues du planning">'+tabs+'</nav><p>Planning '+stage+' · version '+e(pub.number)+(pub.deadline?' · réponse avant le '+e(new Date(pub.deadline).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})):'')+'</p><div data-body></div><p role="alert"></p></div>';
+     host.innerHTML='<div class="runner-plan"><nav class="toolbar" aria-label="Vues du planning">'+tabs()+'</nav><p>Planning '+stage+' · version '+e(pub.number)+(pub.deadline?' · réponse avant le '+e(new Date(pub.deadline).toLocaleString('fr-FR',{timeZone:'Europe/Paris'})):'')+'</p><div data-body></div><p role="alert"></p></div>';
      const body=host.querySelector('[data-body]');
-     if(page==='review')body.innerHTML=review();else if(page==='track'&&manager)body.innerHTML=tracking()+archive();else {
-       const shifts=snap.shifts.filter(sh=>page==='all'||P.roster(snap,sh.id).includes(me)).sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start));
-       body.innerHTML=(page==='all'?'<label>Rechercher un bénévole<input type="search" data-search></label>':'')+'<section data-shifts></section>';
-       const list=q=>{const visible=shifts.filter(sh=>!q || P.roster(snap,sh.id).some(id=>label(id).toLocaleLowerCase('fr').includes(q)));
+     if(page==='requests')body.innerHTML=requestList();else if(page==='review')body.innerHTML=review();else if(page==='track'&&manager)body.innerHTML=tracking()+archive();else {
+       const shifts=snap.shifts.slice().sort((a,b)=>ctx.period(a)[0]-ctx.period(b)[0]);
+       body.innerHTML='<label>Rechercher un bénévole<input type="search" data-search></label>'+'<section data-shifts></section>';
+       const simplify=s=>s.toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'');const list=q=>{const visible=shifts.filter(sh=>!q || P.roster(snap,sh.id).some(id=>simplify(label(id)).includes(q)));
          body.querySelector('[data-shifts]').innerHTML=visible.map(sh=>block(sh,false)).join('')||'<p>Aucun créneau correspondant.</p>';};
-       list('');if(page==='all')body.querySelector('[data-search]').oninput=ev=>list(ev.target.value.trim().toLocaleLowerCase('fr'));
+       list('');body.querySelector('[data-search]').oninput=ev=>list(simplify(ev.target.value.trim()));
      }
-     if(manager)ctx.management(body);
+     if(manager&&['all','track'].includes(page))ctx.management(body);
      const f=host.querySelector('[data-filter]');if(f)f.onchange=()=>{filter=f.value;ctx.setFilter(filter);draw();};
    }
    function respond(command,fields){return act('runnerReview',{publicationId:r.publicationId,revision:r.revision,command,...fields});}
@@ -71,13 +101,15 @@
      const cmd=b.dataset.do,date=b.dataset.date,pid=b.dataset.person;
      b.disabled=true;
      try{
-       if(['mine','all','review','track'].includes(cmd)){ctx.setPage(cmd);page=cmd;draw();if(r && !r.openedAt && role!=='admin')ctx.openOnce(r.publicationId,()=>respond('open',{}));return;}
+       if(cmd==='request'){openRequest();return;}
+       if(cmd==='clearRequest'){await act('runnerResolve',{personId:pid,publicationId:b.dataset.version,requestId:b.dataset.request});return;}
+       if(['all','requests','review','track'].includes(cmd)){ctx.setPage(cmd);page=cmd;draw();if(r && !r.openedAt && role!=='admin')ctx.openOnce(r.publicationId,()=>respond('open',{}));return;}
        if(cmd==='problem'){
          const day=r.days[date],options=[...new Set(day.before.concat(day.after).map(x=>x.shiftId))];
          ctx.dialog('Signaler une difficulté','<label>Créneau<select name="shift"><option value="">Toute la journée</option>'+options.map(id=>'<option value="'+e(id)+'">'+e(slotLabel(id))+'</option>').join('')+'</select></label><label>Explique ta difficulté<textarea name="note" maxlength="1000" required>'+e(day.note||'')+'</textarea></label>',
            'Enregistrer',(f)=>respond('problem',{date,note:f.elements.note.value,shiftId:f.elements.shift.value}));return;
        }
-       if(cmd==='ok'||cmd==='send')await respond(cmd,{date});
+       if(cmd==='ok'||cmd==='send'){await respond(cmd,{date});if(cmd==='send')ctx.notice('Tes réponses ont bien été transmises.');}
        if(cmd==='remind')await act('runnerRemind',{publicationId:pub.id,personId:pid||''});
        if(cmd==='resolve')await act('runnerResolve',{publicationId:pub.id,personId:pid,date,revision:pub.reviews[pid].revision});
      }catch(err){const alert=host.querySelector('[role=alert]');if(alert)alert.textContent=err.message;}finally{b.disabled=false;}
