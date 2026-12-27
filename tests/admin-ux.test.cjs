@@ -21,5 +21,7 @@ const q=s=>w.document.querySelector(s),qa=s=>[...w.document.querySelectorAll(s)]
  w.navigate('team');q('#manageGroups').click();assert(q('#uxGroupName'));q('#uxCancel').click();q('#importTeam').click();assert(q('#teamCSV'));q('#uxCancel').click();
  assert.equal(UX.parseCSV('Nom;Prénom;Email\n"Du;pond";Alice;alice@example.test')[0].lastName,'Du;pond');assert.throws(()=>UX.parseCSV('Nom;Prénom\n"mal fermé;Alice'));
  var d=JSON.parse(JSON.stringify(w.fixtureData));d.publications=[{number:1,mode:'draft',snapshot:d}];assert.equal(UX.steps(d,false).at(-1).done,false);
+ // Laisse se terminer la lecture asynchrone de la file avant de fermer le DOM.
+ await new Promise(resolve=>setImmediate(resolve));
  console.log('PASS: admin routing, ordered columns, checks/validation, publication review, form/email preview, filtered recipients, move/undo, dirty guards, import/groups, CSV parsing.');dom.window.close();
 })().catch(e=>{console.error(e);dom.window.close();process.exitCode=1;});
