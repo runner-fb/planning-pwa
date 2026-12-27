@@ -45,12 +45,44 @@ function apply(s,u,p,op,rows,at){
     const template=retired||local[0]||{start:sh.start,end:sh.end};
     next.rotations=next.rotations.filter(r=>r!==retired && !local.includes(r));
     next.rotations.push({...template,id:'terrain-rotation-'+op,personId:p.incomingId,shiftId:sh.id,date:sh.date,role,vehicleId:p.vehicleId||''});
+    // Seule la personne ayant pris le volant est en poste. Conserver le
+    // créneau de l’autre conducteur, même sans autre véhicule compatible.
+    const suggested=rows.find(r=>r.personId===p.incomingId&&r.shiftId===sh.id)?.suggestion;
+    if(suggested&&retired&&suggested.personId===retired.personId){
+      if(suggested.vehicleId&&next.rotations.some(r=>onSlot(r)&&r.vehicleId===suggested.vehicleId))
+        throw Error('Un autre conducteur est prévu sur le véhicule libéré.');
+      next.rotations.push({...retired,vehicleId:suggested.vehicleId});
+    }
     const handback=p.fromShiftId===p.shiftId && rows.find(r=>r.personId===p.outgoingId && r.replacedBy===p.incomingId && r.presence==='Présent');
     if(handback && retired?.personId===p.outgoingId && handback.role==='Chargeur'){
       next.rotations.push({...retired,id:'terrain-retour-'+op,role:'Chargeur',vehicleId:''});
     }
     if(retired && !next.rotations.some(r=>r.shiftId===sh.id && r.personId===retired.personId))next.assignments=next.assignments.filter(a=>a.shiftId!==sh.id||a.personId!==retired.personId);
     if(!next.assignments.some(a=>a.personId===p.incomingId&&a.shiftId===sh.id))next.assignments.push({id:'terrain-affectation-'+op,personId:p.incomingId,shiftId:sh.id});
+  }else if(p.type==='changePost'){
+    const sh=next.shifts.find(x=>x.id===p.shiftId);
+    if(!sh)throw Error('Créneau publié introuvable.');
+    const time=Date.parse(p.at),[begin,end]=RunnerHandover.period(sh);
+    // Après la fin du créneau sortant on corrige le terrain uniquement, sans
+    // réécrire les heures passées ni prévenir l'équipe du créneau suivant.
+    if(time>=end)return;
+    const instant=Math.max(begin,time);
+    const onSlot=r=>{
+      if(r.shiftId!==sh.id)return false;
+      const [a,b]=RunnerHandover.period({...sh,start:r.start||sh.start,end:r.end||sh.end});
+      return a<=instant&&instant<b;
+    };
+    for(const entry of rows){
+      const current=next.rotations.filter(r=>r.personId===entry.personId&&onSlot(r));
+      if(current.length>1)throw Error('Deux rotations se chevauchent sur ce poste.');
+      const role=entry.role==='Disponible'?'À affecter':entry.role;
+      const slot=current[0]||{id:'poste-'+entry.id,personId:entry.personId,shiftId:sh.id,date:sh.date,start:sh.start,end:sh.end};
+      if(!current.length)next.rotations.push(slot);
+      Object.assign(slot,{role,vehicleId:entry.vehicleId||''});
+    }
+    for(const entry of rows)if(entry.vehicleId&&next.rotations.filter(r=>onSlot(r)&&r.vehicleId===entry.vehicleId).length>1)
+      throw Error('Véhicule déjà attribué à une autre personne.');
+    if(JSON.stringify(next.rotations)===JSON.stringify(before.rotations))return;
   }else if(p.type==='post'){
     const r=next.rotations.filter(x=>x.personId===p.personId && x.shiftId===p.shiftId);
     const sh=next.shifts.find(x=>x.id===p.shiftId);if(!sh)return;
@@ -60,7 +92,7 @@ function apply(s,u,p,op,rows,at){
     else next.rotations.push({id:'terrain-poste-'+op,personId:p.personId,shiftId:sh.id,date:sh.date,start:sh.start,end:sh.end,role:p.role,vehicleId:p.vehicleId||''});
   }else return;
   applyDelta(s,before,next);
-  const pub=RunnerPlanning.publish(s,u,{baseId:prior.id,mode:'final',reason:p.note||'Modification terrain',urgent:true},'publication-'+op,at,next);
+  const pub=RunnerPlanning.publish(s,u,{baseId:prior.id,mode:'final',reason:rows.find(r=>r.personId===p.incomingId)?.cause||p.note||(p.type==='changePost'?'Changement de poste':'Modification terrain'),urgent:true},'publication-'+op,at,next);
   pub.operation=op;pub.previousId=prior.id;
   return pub;
 }

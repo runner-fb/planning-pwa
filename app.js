@@ -32,9 +32,22 @@
 
   var ROLE = { benevole: "Bénévole", referent: "Référent", admin: "Organisation", vehicles: "Véhicules" };
 
+  function vehicleIcon(kind){
+    const paths={
+      car:'<path d="M3 11l2.4-6a2 2 0 0 1 1.9-1.3h9.4A2 2 0 0 1 18.6 5l2.4 6M2 9l2 1m16 0 2-1M4 17v3h3v-3m10 0v3h3v-3"/><rect x="2.5" y="10" width="19" height="7" rx="2"/><path d="M6 13.5h2m8 0h2"/>',
+      shift:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
+      fuel:'<path d="M3 21h12m-10 0V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M5 10h9m0 3h1a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V8l-4-4m4 7h-1a2 2 0 0 1-2-2V6"/>',
+      repair:'<path d="M21 5a6 6 0 0 1-7.5 7.5l-8 8a2.1 2.1 0 0 1-3-3l8-8A6 6 0 0 1 18 2l-4 4 3 3z"/>',
+      stop:'<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+      start:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+      done:'<path d="m4 12 5 5L20 6"/>',
+      pending:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>'
+    };
+    return '<svg class="vehicle-symbol" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[kind]+'</svg>';
+  }
   var ICON = {
     Accueil: "\u2302", "Mes créneaux": "\u25A6", Planning: "\u25A4", Contacts: "\u2663",
-    Équipe: "\u2659", Véhicules: "\u25B0", Messages: "\u2709", Outils: "\u2699",
+    Équipe: "\u2659", Véhicules: vehicleIcon('car'), Shift: vehicleIcon('shift'), Messages: "\u2709", Outils: "\u2699",
     "Préparation": "\u25F7", "Créneaux": "\u25F4", "Concerts": "\u266B",
     Formulaires: "\u25A7", Simulations: "\u27F3", Arbitrages: "\u25C7",
     Rotations: "\u21BB", Contrôles: "\u2713", Validation: "\u25C9", Publication: "\u2197", Terrain: "\u2316"
@@ -49,7 +62,7 @@
       {title:"Communiquer",items:[["Messages","messages"],["Contacts","contacts"]]}
     ],
     referent:[{title:"Mon festival",items:[["Accueil","home"],["Planning","planning"]]},{title:"Mon équipe",items:[["Équipe","team"],["Véhicules","vehicles"],["Contacts","contacts"]]}],
-    benevole:[{title:"Mon festival",items:[["Accueil","home"],["Mes créneaux","myshifts"],["Planning","planning"],["Contacts","contacts"]]}],
+    benevole:[{title:"Mon festival",items:[["Accueil","home"],["Mes créneaux","myshifts"],["Planning","planning"],["Contacts","contacts"],["Véhicules","vehicles"]]}],
     vehicles:[{title:"Logistique",items:[["Accueil","home"],["Véhicules","vehicles"]]}]
   };
   ['referent','benevole'].forEach(function(role){NAV_GROUPS[role].push({title:'Sur cet appareil',items:[['Synchronisation','syncstatus']]});});
@@ -62,7 +75,7 @@
   var NAV_MOBILE = {
     admin: [["Accueil", "dashboard"], ["Préparer", "prepare"], ["Organiser", "simulations"]],
     referent: [["Accueil", "home"], ["Shift", "terrain"], ["Planning", "planning"], ["Équipe", "team"], ["Véhicules", "vehicles"]],
-    benevole: [["Accueil", "home"], ["Mes créneaux", "myshifts"], ["Planning", "planning"], ["Contacts", "contacts"]],
+    benevole: [["Accueil", "home"], ["Mes créneaux", "myshifts"], ["Planning", "planning"], ["Contacts", "contacts"], ["Véhicules", "vehicles"]],
     vehicles: [["Accueil", "home"], ["Véhicules", "vehicles"]]
   };
 
@@ -210,7 +223,32 @@
   function refreshPending() {
     if(state.testMode)return Promise.resolve(0);
     if (!window.Queue) return Promise.resolve(0);
-    return Queue.list().then(function(rows){state.retryablePending=rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.state==='pending';}).length;var pending=RunnerTerrain.pending(rows,(state.user||{}).id);localTerrain=pending.changes;reliefPending=rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.action==='runnerRelief';});state.pendingTerrainAcks=pending.acks;state.pendingReads=pending.publications;state.pendingMessageReads=pending.reads;fleetPending={};rows.filter(function(r){return r.authorId===(state.user||{}).id&&['pending','blocked','conflict'].includes(r.state);}).forEach(function(r){var p=r.payload||{};if(r.action==='incident'&&p.vehicleId)fleetPending[p.vehicleId]=Object.assign({},fleetPending[p.vehicleId],p.type==='Plein à faire'?{fuel:true}:{panne:true});if(r.action==='vehicleAvailability')fleetPending[p.vehicleId]=Object.assign({},fleetPending[p.vehicleId],{active:p.active});});rows.filter(function(r){return r.authorId===(state.user||{}).id&&r.action==='read'&&r.state==='pending';}).forEach(function(r){var id=(r.payload||{}).messageId||'';state.pendingMessageReads[id]=true;if(id.indexOf('publication-')===0)state.pendingReads[id.slice(12)]=true;});return Queue.count();}).then(function (n) { state.pending = n; syncBadge(); return n; }).catch(function (e) {state.syncError='File locale inaccessible : '+e.message;syncBadge();throw e;});
+    return Queue.list().then(function(rows){
+      const authorId=state.user?.id,own=rows.filter(r=>r.authorId===authorId);
+      const pending=RunnerTerrain.pending(own,authorId);
+      state.retryablePending=own.filter(r=>r.state==='pending').length;
+      state.blocked=own.filter(r=>r.state==='blocked'||r.state==='conflict').length;
+      localTerrain=pending.changes;
+      reliefPending=own.filter(r=>r.action==='runnerRelief');
+      state.pendingTerrainAcks=pending.acks;state.pendingReads=pending.publications;state.pendingMessageReads=pending.reads;
+      fleetPending={};
+      for(const row of own.filter(r=>r.state==='pending')){
+        const p=row.payload||{};
+        if(p.vehicleId&&['incident','vehicleAvailability','closeIncident'].includes(row.action)){
+          const item=fleetPending[p.vehicleId]||={};
+          if(row.action==='incident'&&p.type==='Plein à faire')item.fuel=true;
+          if(row.action==='incident'&&p.type==='Panne')item.panne=true;
+          if(row.action==='closeIncident'){
+            const incident=(state.data?.incidents||[]).find(i=>i.id===p.id);
+            if(incident?.type==='Plein à faire'||p.incidentType==='Plein à faire')item.fuelClosing=true;
+            else item.closing=true;
+          }
+          if(row.action==='vehicleAvailability')item.active=p.active;
+        }
+      }
+      state.pending=state.retryablePending+state.blocked;
+      syncBadge();return state.pending;
+    }).catch(function(e){state.syncError='File locale inaccessible · '+e.message;syncBadge();throw e;});
   }
 
   function selfPersonId(){
@@ -347,7 +385,7 @@
     if(!canLeave())return;
     closeNavDrawer();
     if ((state.role !== "admin" && ["setup", "creneaux"].indexOf(key) >= 0) || (state.role === "benevole" && ["team", "terrain"].indexOf(key) >= 0)) { notice("Accès réservé à l’organisation.", "error"); return; }
-    if(key!=='vehicles')state.adminVehicleView=false;
+    if(key!=='vehicles'){state.adminVehicleView=false;state.fleetFromShift='';}
     if(needsForm())key='form';
     state.page = key;
 
@@ -384,7 +422,7 @@
     if(!state.user||!state.data)return;
     if(needsForm()&&state.page!=='form'){state.page='form';nav();setTitle();}
     var key=[state.testMode?'test':'real',state.role,state.page,state.personId||'',state.vehicleId||'',state.shiftMode,state.shiftId,state.concertMode,state.concertId,state.editFormPerson||''].join(':');
-    if(renderedView){viewMemory[renderedView]={y:window.scrollY,open:Array.from(document.querySelectorAll('#pageContent details')).map(function(el){return el.open;})};}
+    if(renderedView){viewMemory[renderedView]={y:window.scrollY,waiting:Array.from(document.querySelectorAll('.rv-suspended')).map(el=>el.dataset.person).join(','),open:Array.from(document.querySelectorAll('#pageContent details:not([data-fold])')).map(function(el){return el.open;})};}
     var memory=viewMemory[key];
     var oldScroll={};
     if(state.page==='simulations') document.querySelectorAll('.sim-day').forEach(function(el){var cols=el.querySelector('[data-sim-date]'),sc=el.querySelector('div');if(cols&&sc)oldScroll[cols.dataset.simDate]=sc.scrollLeft;});
@@ -392,7 +430,9 @@
     renderPage();
     renderedView=key;
     saveScreen();
-    if(memory)document.querySelectorAll('#pageContent details').forEach(function(el,i){if(memory.open[i]!==undefined)el.open=memory.open[i];});
+    if(memory)document.querySelectorAll('#pageContent details:not([data-fold])').forEach(function(el,i){if(memory.open[i]===undefined)return;
+      if(el.classList.contains('rv-extras')&&memory.waiting!==Array.from(el.querySelectorAll('.rv-suspended')).map(row=>row.dataset.person).join(','))return;
+      el.open=memory.open[i];});
     requestAnimationFrame(function(){if(renderedView===key)window.scrollTo(0,memory?memory.y:0);});
     if(window.RunnerPhotos)RunnerPhotos.mount();
     renderTerrainNotices(reliefView(viewData()));
@@ -1453,30 +1493,65 @@
       msgs.slice().reverse().map(function(m){return card(m.title,'<span class="badge '+priorityClass(m.priority)+'">'+esc(m.priority||'Info')+'</span><p class="message-body">'+esc(m.body)+'</p>'+(can&&!isVehicleMessage(m)&&!m.publicationId?'<button class="button secondary" data-message-edit="'+esc(m.id)+'">Modifier</button>':'')+((d.reads||[]).some(function(r){return r.messageId===m.id&&r.personId===(state.user||{}).id;})?'<span class="badge good">Lu</span>':(state.pendingMessageReads&&state.pendingMessageReads[m.id]?'<span class="badge">Lecture enregistrée · envoi en attente</span>':'<button class="button secondary" data-message-read="'+esc(m.id)+'">J’ai lu</button>')));}).join('');
     wireManagement();wireNav();
   }
-  var localTerrain=[], reliefPending=[], reliefCleanup=null, reliefPaused=false, reliefPosts=false;
+  var reliefBoard={}, localTerrain=[], reliefPending=[], reliefCleanup=null, reliefPaused=false, reliefPosts=false;
+  // Un rafraîchissement automatique ne doit pas déplacer une fiche sous le doigt.
+  var boardContact=null;
+  document.addEventListener('pointerdown',function(event){
+    if(event.isPrimary&&event.target.closest?.('.rp-people,.rv-board,.rp-head,.rp-feedback'))boardContact=event.pointerId;
+  },{capture:true,passive:true});
+  ['pointerup','pointercancel'].forEach(function(type){
+    document.addEventListener(type,function(event){
+      if(boardContact===event.pointerId)boardContact=null;
+    },{capture:true,passive:true});
+  });
+  window.addEventListener('blur',function(){boardContact=null;});
   function reliefView(d){
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},out=Object.assign({},d,{assignments:snapshot.assignments||d.assignments||[],rotations:snapshot.rotations||d.rotations||[],terrain:(d.terrain||[]).slice()});
-    (state.testMode?[]:reliefPending).filter(function(r){return r.state==='pending';}).forEach(function(r){try{out.terrain=out.terrain.concat(RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id).map(function(t){return Object.assign({},t,{pendingState:'pending'});}));}catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}});
+    // Un signalement local arrête immédiatement la conduite. La reprise doit
+    // attendre la confirmation du serveur, même pendant une coupure réseau.
+    if(!state.testMode)out.vehicles=(d.vehicles||[]).map(v=>{
+      const p=fleetPending[v.id];
+      if(!p||!(p.panne||p.closing||p.active!==undefined))return v;
+      return {...v,pendingService:true,active:p.active===false?false:v.active,breakdownAlert:!!(p.panne||v.breakdownAlert)};
+    });
+    RunnerHandover.projectPositions(out,out.terrain.filter(t=>t.awaitingSnapshot));
+    for(const r of state.testMode?[]:reliefPending){
+      if(r.state!=='pending')continue;
+      try{
+        const rows=RunnerHandover.prepare(out,{id:r.authorId,role:r.authorRole},r.payload,r.id)
+          .map(t=>({...t,pendingState:'pending'}));
+        RunnerHandover.projectPositions(out,rows);
+        out.terrain.push(...rows);
+      }catch(e){/* Une action concurrente reste visible dans les détails de synchronisation. */}
+    }
     return out;
   }
   function saveRelief(payload){
-    var d=reliefView(viewData()),op=Transport.requestId();payload.expected=RunnerHandover.expectations(d,payload);
+    var d=reliefView(viewData()),op=Transport.requestId();payload.expected??=RunnerHandover.expectations(d,payload);
     var rows=RunnerHandover.prepare(d,{id:(state.user||{}).id,role:state.role},payload,op);
     if(state.testMode){
       const copy=JSON.parse(JSON.stringify(state.data));copy.terrain.push(...rows);
       RunnerOperational.apply(copy,{id:selfPersonId()},payload,op,rows,new Date(appNow()).toISOString());state.data=copy;
-      return Promise.resolve();
+      return Promise.resolve({op});
     }
-    return Queue.enqueue({action:'runnerRelief',payload:payload,opId:op}).then(refreshPending).then(function(){notice('Relève enregistrée sur ce téléphone · envoi en attente.','info');if(navigator.onLine){clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,1500);}});
+    return Queue.enqueue({action:'runnerRelief',payload:payload,opId:op}).then(refreshPending).then(function(){scheduleSend();return {op};});
   }
-  window.addEventListener('runner-relief-sent',function(e){if(!state.user||!e.detail||e.detail.authorId!==state.user.id)return;var rows=e.detail.rows||[];state.data.terrain=(state.data.terrain||[]).filter(function(t){return !rows.some(function(r){return r.id===t.id;});}).concat(rows);saveLocal();});
+  window.addEventListener('runner-relief-sent',function(e){if(!state.user||!e.detail||e.detail.authorId!==state.user.id)return;var rows=e.detail.rows||[];state.data.terrain=(state.data.terrain||[]).filter(function(t){return !rows.some(function(r){return r.id===t.id;});}).concat(rows.map(r=>({...r,awaitingSnapshot:true})));saveLocal();});
   function renderTerrain(c,d){
     if(reliefPosts){renderPostChanges(c,d);var back=document.createElement('button');back.className='button secondary';back.textContent='‹ Relève en direct';back.onclick=function(){reliefPosts=false;render();};c.prepend(back);return;}
     if(!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
     var currentPair=RunnerHandover.boundary(d,appNow());if(currentPair)state.terrainShift=currentPair.to.id;
-    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{now:appNow,esc:esc,save:saveRelief,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
+    const key=[state.user.id,d.config.epoch,d.config.year,state.testMode,currentPair?.to.id].join('/');
+    if(key!==reliefBoard.key)reliefBoard={key,view:'people',query:'',filter:''};
+    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{board:reliefBoard,sending:!state.testMode&&reliefPending.some(r=>r.state==='pending'),failed:!state.testMode&&reliefPending.some(r=>r.state!=='pending'),now:appNow,esc:esc,save:saveRelief,fleet:terrainAction,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;state.fleetFromShift=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
     var failed=(state.testMode?[]:reliefPending).filter(function(r){return r.state!=='pending';});
-    if(failed.length){var box=document.createElement('article');box.className='card';box.innerHTML='<h2>Relèves à arbitrer</h2><p>Ces actions ne sont pas appliquées au serveur. Synchronise puis compare avant de les annuler et de saisir la bonne relève.</p>'+failed.map(function(r){return '<p>'+esc(r.at+' · '+(r.error||r.state))+'</p><button class="button secondary" data-discard-relief="'+esc(r.id)+'">Annuler cette action non envoyée</button>';}).join('');c.appendChild(box);box.querySelectorAll('[data-discard-relief]').forEach(function(b){b.onclick=function(){if(confirm('Annuler uniquement cette action locale rejetée ? Les données serveur restent inchangées.'))Queue.remove(b.dataset.discardRelief).then(refreshPending).then(render);};});}
+    function actionLabel(r){
+      const p=r.payload||{},v=(d.vehicles||[]).find(x=>x.id===p.vehicleId);
+      const type=({vehicleWait:'Arrêt du véhicule',changePost:'Changement de poste',arrival:'Arrivée',handover:'Relève',startDuty:'Prise de poste',planReplacement:'Remplacement',absent:'Absence',late:'Retard',depart:'Départ',undo:'Annulation',resetArrival:'Correction d’arrivée'})[p.type]||'Relève';
+      const id=p.incomingId||p.personId;
+      return [v&&(v.letter||v.plate),type,id&&personLabel(id),new Date(r.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})].filter(Boolean).join(' · ');
+    }
+    if(failed.length){var box=document.createElement('article');box.className='card';box.innerHTML='<h2>Relèves à arbitrer</h2><p>Ces actions ne sont pas appliquées au serveur. Synchronise puis compare avant de les annuler et de saisir la bonne relève.</p>'+failed.map(function(r){return '<p>'+esc(actionLabel(r))+'</p><p>'+esc(r.error||r.state)+'</p><button class="button secondary" data-discard-relief="'+esc(r.id)+'">Annuler cette action non envoyée</button>';}).join('');c.appendChild(box);box.querySelectorAll('[data-discard-relief]').forEach(function(b){b.onclick=function(){if(confirm('Annuler uniquement cette action locale rejetée ? Les données serveur restent inchangées.'))Queue.remove(b.dataset.discardRelief).then(refreshPending).then(render);};});}
   }
   function renderPostChanges(c,d){
     if(!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
@@ -1487,21 +1562,23 @@
     localTerrain=localTerrain.filter(function(t){return !activeRows(d,'terrain').some(function(x){return x.id===t.id;});});
     var history=RunnerTerrain.merge(activeRows(d,'terrain'),localTerrain).filter(function(t){return t.shiftId===sid;});
     var members=activeRows(d,'assignments').filter(function(a){return a.shiftId===sid;}).map(function(a){var p=(d.people||[]).find(function(p){return p.id===a.personId;});if(!p)return null;var changes=history.filter(function(t){return t.personId===p.id;}),change=changes[changes.length-1],rotations=activeRows(d,'rotations').filter(function(r){return r.personId===p.id&&r.shiftId===sid;}),rotation=rotations.find(function(r){return period(Object.assign({date:selected.date},r))[1]>now;})||rotations[0];return {p:p,role:change?change.role:rotation?rotation.role:'À affecter',change:change};}).filter(Boolean);
-    c.innerHTML=card('Changement de poste','<label>Créneau<select id="terrainShift">'+options(shifts,sid,s=>friendlyDay(s.date)+' · '+s.start+'–'+s.end)+'</select></label><label>Bénévole<select id="movePerson">'+members.map(m=>'<option value="'+esc(m.p.id)+'">'+esc(personLabel(m.p.id)+' · '+m.role)+'</option>').join('')+'</select></label><label>Nouveau poste<select id="movePost"><option>Conducteur</option><option>Chargeur</option></select></label><label>Motif<input id="shiftChangeNote" required maxlength="1000"></label><button class="button primary" id="moveConfirm">Enregistrer le changement</button>')+'<details class="card"><summary>Historique du shift</summary>'+history.slice().reverse().map(t=>listRow(personLabel(t.personId),t.role+' · '+(t.note||''),RunnerTerrain.label(t,state.pendingTerrainAcks))).join('')+'</details>';
+    c.innerHTML=card('Changement de poste','<label>Créneau<select id="terrainShift">'+options(shifts,sid,s=>friendlyDay(s.date)+' · '+s.start+'–'+s.end)+'</select></label><label>Bénévole<select id="movePerson">'+members.map(m=>'<option value="'+esc(m.p.id)+'">'+esc(personLabel(m.p.id)+' · '+m.role)+'</option>').join('')+'</select></label><label>Nouveau poste<select id="movePost"><option>Conducteur</option><option>Chargeur</option></select></label><label>Motif (facultatif)<input id="shiftChangeNote" maxlength="1000"></label><button class="button primary" id="moveConfirm">Enregistrer le changement</button>')+'<details class="card"><summary>Historique du shift</summary>'+history.slice().reverse().map(t=>listRow(personLabel(t.personId),t.role+' · '+(t.note||''),RunnerTerrain.label(t,state.pendingTerrainAcks))).join('')+'</details>';
     var moving=false;
-    function move(id,role){if(moving||!id||!['Conducteur','Chargeur'].includes(role))return;var m=members.find(function(x){return x.p.id===id;});if(!m||m.role===role){notice('Choisis un poste différent.','info');return;}if(role==='Chargeur'&&(m.p.driverOnly||m.p.noLoader)){notice('Conducteur uniquement : passage Chargeur interdit.','error');return;}var note=$('#shiftChangeNote');if(!note.value.trim()){note.reportValidity();return;}var row={id:Transport.requestId(),personId:id,shiftId:sid,role:role,note:note.value.trim(),status:'Modification',acknowledged:false,at:new Date(appNow()).toISOString()};moving=true;terrainSave('terrain',row).then(function(){render();}).catch(function(e){notice(e.message,'error');}).finally(function(){moving=false;});}
+    function move(id,role){if(moving||!id||!['Conducteur','Chargeur'].includes(role))return;var m=members.find(function(x){return x.p.id===id;});if(!m||m.role===role){notice('Choisis un poste différent.','info');return;}if(role==='Chargeur'&&(m.p.driverOnly||m.p.noLoader)){notice('Conducteur uniquement : passage Chargeur interdit.','error');return;}var note=$('#shiftChangeNote');var row={id:Transport.requestId(),personId:id,shiftId:sid,role:role,note:note.value.trim(),status:'Modification',acknowledged:false,at:new Date(appNow()).toISOString()};moving=true;terrainSave('terrain',row).then(function(){render();}).catch(function(e){notice(e.message,'error');}).finally(function(){moving=false;});}
     $('#moveConfirm').onclick=()=>move($('#movePerson').value,$('#movePost').value);
     $('#terrainShift').onchange=function(){state.terrainShift=this.value;render();};
   }
   function renderTerrainNotices(d){
     if(!['home','myshifts','terrain'].includes(state.page)||!['benevole','referent','admin'].includes(state.role))return;
-    var can=state.role!=='benevole',rows=RunnerTerrain.merge(activeRows(d,'terrain'),localTerrain).filter(function(t){return can?state.page==='terrain'&&t.shiftId===state.terrainShift:t.personId===selfPersonId()&&!t.kind&&!t.reviewPublication;});
+    var can=state.role!=='benevole',rows=RunnerTerrain.merge(activeRows(d,'terrain'),localTerrain).filter(function(t){return can?state.page==='terrain'&&(t.shiftId===state.terrainShift||t.targetShiftId===state.terrainShift&&t.fromRole):t.personId===selfPersonId()&&!t.kind&&!t.reviewPublication;});
     if(!rows.length)return;
     var host=document.createElement('article');host.className='card';host.id='terrainNotices';
     host.innerHTML='<h2>'+ (can?'Prise de connaissance des changements':'Mes changements de poste')+'</h2><p class="muted">Ces changements terrain s’ajoutent au planning publié. La confirmation indique que l’information a été reçue.</p>'+rows.slice().reverse().map(function(t){
       var sh=(d.shifts||[]).find(function(x){return x.id===t.shiftId;}),current=RunnerTerrain.latest(rows,t.personId,t.shiftId),superseded=current&&current.id!==t.id;
       var pending=(state.pendingTerrainAcks||{})[t.id];
-      return '<div class="terrain-notice-row"><strong>'+esc(can?personLabel(t.personId):sh?friendlyDay(sh.date)+' · '+sh.start+'–'+sh.end:t.shiftId)+'</strong><p>'+esc(t.role+' · '+(t.presence?t.presence+' · ':'')+(t.note||''))+'</p><span class="badge">'+esc(t.kind?'Journal de relève':t.reviewPublication?'Suivi dans le planning':RunnerTerrain.label(t,state.pendingTerrainAcks))+'</span>'+(superseded?'<small>Remplacé par un changement plus récent</small>':!t.kind&&!t.reviewPublication&&!t.acknowledged&&!t.pendingState&&!pending?'<button type="button" class="button secondary" data-terrain-ack="'+esc(t.id)+'">'+(can?'Informé directement':'J’ai lu')+'</button>':'')+'</div>';
+      const position=(id,role)=>id?'Véhicule '+((d.vehicles||[]).find(v=>v.id===id)?.letter||id):role==='Disponible'?'Sans véhicule':role;
+      const label=t.kind==='standby'?t.note:t.fromRole?[t.cause,position(t.fromVehicleId,t.fromRole)+' → '+position(t.vehicleId,t.role),t.note].filter(Boolean).join(' · '):t.role+' · '+(t.presence?t.presence+' · ':'')+(t.note||'');
+      return '<div class="terrain-notice-row"><strong>'+esc(can?(t.kind==='standby'?position(t.vehicleId):personLabel(t.personId)):sh?friendlyDay(sh.date)+' · '+sh.start+'–'+sh.end:t.shiftId)+'</strong><p>'+esc(label)+'</p><span class="badge">'+esc(t.kind?'Journal de relève':t.reviewPublication?'Suivi dans le planning':RunnerTerrain.label(t,state.pendingTerrainAcks))+'</span>'+(superseded?'<small>Remplacé par un changement plus récent</small>':!t.kind&&!t.reviewPublication&&!t.acknowledged&&!t.pendingState&&!pending?'<button type="button" class="button secondary" data-terrain-ack="'+esc(t.id)+'">'+(can?'Informé directement':'J’ai lu')+'</button>':'')+'</div>';
     }).join('');
     if(can){const history=document.createElement('details');history.innerHTML='<summary>Historique des changements ('+rows.length+')</summary>';while(host.firstChild)history.appendChild(host.firstChild);host.appendChild(history);}
     $('#pageContent').appendChild(host);
@@ -1530,14 +1607,86 @@
   }
   var fleetPending={};
   function renderFleet(c,d){
-    var ref=state.role==='referent';
-    c.innerHTML=(ref?'':'<button class="button secondary" data-page="home">← Accueil</button>')+'<div class="fleet-list">'+(d.vehicles||[]).filter(function(v){return !v.deleted;}).map(function(v){var pending=fleetPending[v.id]||{},fuel=v.fuelAlert||pending.fuel,panne=v.breakdownAlert||pending.panne,active=pending.active===undefined?v.active!==false:pending.active;return '<article class="card fleet-card"><div class="fleet-heading"><span class="vehicle-letter">'+esc(v.letter||(/^[A-Z]$/.test(String(v.id))?v.id:'—'))+'</span><div><b>'+esc(v.plate||'Immatriculation non renseignée')+'</b>'+(v.letter==='A'?'<small>Référents</small>':'')+'<small>'+esc(v.gearbox||v.transmission||'Boîte non renseignée')+'</small></div></div><div class="fleet-actions"><button type="button" class="fleet-icon '+(fuel?'fuel-alert':'')+'" data-fleet="fuel" data-id="'+esc(v.id)+'" aria-label="Signaler un besoin d’essence" title="Besoin d’essence">⛽</button><button type="button" class="fleet-icon '+(panne?'fuel-alert':'')+'" data-fleet="breakdown" data-id="'+esc(v.id)+'" aria-label="Signaler une panne ou casse" title="Panne ou casse"><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M2 16V9h12l7-7 2 2-6 7h5l4 4h4v5H2zm20-4v5h6l-4-5z" fill="currentColor"/><circle cx="8" cy="20" r="3"/><circle cx="25" cy="20" r="3"/></svg></button>'+(ref?'<button type="button" class="fleet-icon '+(active?'vehicle-on':'vehicle-off')+'" data-fleet="availability" data-id="'+esc(v.id)+'" aria-label="'+(active?'Désactiver':'Réactiver')+' le véhicule" title="'+(active?'En service':'Hors service')+'">'+(active?'✓':'✕')+'</button>':'')+'</div>'+(fuel?'<small class="fleet-alert-label">Besoin d’essence</small>':'')+(panne?'<small class="fleet-alert-label">Panne ou casse signalée</small>':'')+(Object.keys(pending).length?'<small>Envoi en attente</small>':'')+'</article>';}).join('')+'</div>';
-    if(!(d.vehicles||[]).some(function(v){return !v.deleted;}))c.insertAdjacentHTML('beforeend','<p>Aucun véhicule reçu.</p>');wireNav();
-    c.querySelectorAll('[data-fleet]').forEach(function(b){b.onclick=function(){var v=(d.vehicles||[]).find(function(x){return x.id===b.dataset.id;}),action=b.dataset.fleet,pending=fleetPending[v.id]||{};
-      if(action==='fuel'&&(v.fuelAlert||pending.fuel)){notice('Le besoin d’essence est déjà signalé.','info');return;}
-      var active=pending.active===undefined?v.active!==false:pending.active;
-      adminModal(action==='fuel'?'Besoin d’essence ?':action==='breakdown'?'Panne ou casse':active?'Désactiver le véhicule ?':'Réactiver le véhicule ?', '<p>'+esc(v.plate)+'</p>'+(action==='breakdown'?'<label>Quelle panne ou casse ?<textarea id="fleetDescription" rows="3" required></textarea></label>':action==='fuel'?'<p>Les référents recevront un message dans l’application.</p>':''),'Confirmer',function(close,confirm){var description=action==='breakdown'?$('#fleetDescription').value.trim():'';if(action==='breakdown'&&!description){$('#fleetDescription').reportValidity();return;}submitTask(confirm,function(){return terrainAction(action==='availability'?'vehicleAvailability':'incident',action==='availability'?{vehicleId:v.id,active:!active,baseVersion:v.version||0}:{vehicleId:v.id,type:action==='fuel'?'Plein à faire':'Panne',description:description}).then(function(){fleetPending[v.id]=Object.assign({},pending,action==='availability'?{active:!active}:action==='fuel'?{fuel:true}:{panne:true});close();render();});});});
-    };});
+    const manager=['referent','admin'].includes(state.role),focus=state.role==='referent'&&state.fleetFromShift;
+    const vehicles=(d.vehicles||[]).filter(v=>!v.deleted);
+    if(focus)vehicles.sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
+    const back=focus?'<button class="button secondary" data-page="terrain">Retour aux relèves</button>':manager?'':'<button class="button secondary" data-page="home">Accueil</button>';
+    const pendingFor=v=>state.testMode?{}:fleetPending[v.id]||{};
+    const fuelFor=v=>(d.incidents||[]).find(i=>i.vehicleId===v.id&&!i.deleted&&i.type==='Plein à faire'&&i.status!=='Clos');
+    const letter=v=>v.letter||(/^[A-Z]$/.test(String(v.id))?v.id:'—');
+    const label=v=>'Véhicule '+(letter(v)==='—'?v.plate:letter(v));
+    function fleetCard(v){
+      const p=pendingFor(v),queued=!!Object.keys(p).length;
+      const fuel=!!(p.fuel||v.fuelAlert||fuelFor(v)),faults=RunnerHandover.breakdowns(d,v);
+      const broken=!!(p.panne||v.breakdownAlert||faults.length);
+      const off=v.active===false||p.active===false;
+      const status=v.sourceReturned?'Restitué':broken?'En panne':off?'Hors service':'En service';
+      const disabled=off||broken||v.sourceReturned;
+      const meta=[v.model,v.gearbox||v.transmission,v.letter==='A'?'Référents':''].filter(Boolean).join(' · ');
+      const chips=[];
+      if(broken&&off)chips.push('Hors service');
+      if(fuel)chips.push('Plein demandé');
+      if(queued)chips.push('Envoi en attente');
+      function action(key,icon,text,style='',locked=false){
+        return '<button type="button" class="car-action '+style+'" data-fleet="'+key+'" data-id="'+esc(v.id)+'" aria-label="'+esc(text+' · '+label(v))+'"'+(queued||locked?' disabled':'')+'>'+vehicleIcon(icon)+'<span>'+esc(text)+'</span></button>';
+      }
+      let buttons='';
+      if(!v.sourceReturned){
+        buttons+=fuel?action('fuelDone','fuel',manager&&fuelFor(v)?'Plein fait':'Plein signalé','car-fuel',!manager||!fuelFor(v)):action('fuel','fuel','Carburant');
+        buttons+=broken?action('repair','repair',manager&&faults.length?'Réparer':'En panne','car-repair',!manager||!faults.length):action('breakdown','repair','Panne');
+        if(manager)buttons+=off?action('availability','start',broken?'Hors service':'Réactiver','car-enable',broken):action('availability','stop','Mettre HS');
+      }
+      return '<article class="card fleet-card'+(focus===v.id?' fleet-selected':'')+'"><div class="fleet-heading">'+
+        '<span class="vehicle-letter">'+esc(letter(v))+'</span><div class="car-name"><b>'+esc(v.plate||'Sans immatriculation')+'</b>'+
+        (meta?'<small>'+esc(meta)+'</small>':'')+'</div><span class="car-status '+(disabled?'car-stop':'')+'">'+esc(status)+'</span></div>'+
+        (chips.length?'<div class="car-flags">'+esc(chips.join(' · '))+'</div>':'')+
+        (buttons?'<div class="fleet-actions">'+buttons+'</div>':'')+'</article>';
+    }
+    c.innerHTML=back+'<div class="fleet-list">'+vehicles.map(fleetCard).join('')+'</div>';
+    if(!vehicles.length)c.insertAdjacentHTML('beforeend','<p>Aucun véhicule reçu.</p>');
+    wireNav();
+    function confirmFleet(v,key){
+      if(!v||v.sourceReturned||Object.keys(pendingFor(v)).length)return;
+      const fuel=fuelFor(v),faults=RunnerHandover.breakdowns(d,v),off=v.active===false;
+      const title=label(v)+' · '+(v.plate||'');
+      const detail='<label>Précision (facultatif)<textarea id="fleetDescription" rows="2" maxlength="1000"></textarea></label>';
+      let message,confirmLabel,operation;
+      const closePayload=i=>['closeIncident',{id:i.id,vehicleId:v.id,incidentType:i.type}];
+      if(key==='fuel'&&!fuel&&!v.fuelAlert){
+        message='<p>Demander le plein aux référents ? Le véhicule garde son état actuel.</p>';
+        confirmLabel='Demander le plein';
+        operation=()=>['incident',{vehicleId:v.id,type:'Plein à faire'}];
+      }else if(key==='fuelDone'&&manager&&fuel){
+        message='<p>Le plein a été fait ? La demande sera clôturée.</p>';
+        confirmLabel='Confirmer le plein';
+        operation=()=>closePayload(fuel);
+      }else if(key==='breakdown'){
+        message='<p>Le véhicule sera à l’arrêt. Les conducteurs présents apparaîtront parmi les bénévoles sans véhicule.</p>'+detail;
+        confirmLabel='Signaler la panne';
+        operation=()=>['incident',{vehicleId:v.id,type:'Panne',description:$('#fleetDescription').value.trim()}];
+      }else if(key==='repair'&&manager&&faults.length){
+        message=faults.length===1?'<p><b>'+esc(faults[0].description||'Panne signalée')+'</b></p>':
+          '<label>Panne résolue<select id="repairChoice">'+faults.map((i,j)=>'<option value="'+j+'">'+esc(i.description||'Panne signalée')+'</option>').join('')+'</select></label>';
+        message+='<p>'+(faults.length>1?'La navette restera à l’arrêt tant qu’une panne est ouverte.':off?'La navette restera hors service jusqu’à sa réactivation.':'Confirme que la navette peut rouler. Les conducteurs encore présents et affectés retrouveront leur véhicule.')+'</p>'+
+          '<button class="button secondary" id="anotherFault">Signaler une autre panne</button>';
+        confirmLabel='Confirmer la réparation';
+        operation=()=>closePayload(faults[Number($('#repairChoice')?.value||0)]);
+      }else if(key==='availability'&&manager){
+        if(off&&(faults.length||v.breakdownAlert))return;
+        if(off&&RunnerHandover.reservedA(v,appNow())){notice('Le véhicule A est réservé de 19 h à 22 h.','info');return;}
+        message='<p>'+(off?'Remettre cette navette en service ?':'La navette sera retirée du service jusqu’à sa réactivation, même si une panne est réparée.')+'</p>';
+        confirmLabel=off?'Remettre en service':'Mettre hors service';
+        operation=()=>['vehicleAvailability',{vehicleId:v.id,active:off,baseVersion:v.version||0}];
+      }else return;
+      adminModal(title,message,confirmLabel,(close,btn)=>{
+        if(Object.keys(pendingFor(v)).length){close();return;}
+        const [action,payload]=operation();
+        submitTask(btn,()=>terrainAction(action,payload).then(()=>{close();render();}));
+      });
+      const more=$('#anotherFault');
+      if(more)more.onclick=()=>confirmFleet(v,'breakdown');
+    }
+    c.querySelectorAll('[data-fleet]').forEach(b=>b.onclick=()=>confirmFleet(vehicles.find(v=>v.id===b.dataset.id),b.dataset.fleet));
   }
   function renderVehicles(c,d) {
     if(['referent','benevole'].includes(state.role)){renderFleet(c,d);return;}
@@ -1826,7 +1975,7 @@
     if(toggle)toggle.onchange=function(){var enabled=this.checked;if(!canLeave()){this.checked=!enabled;return;}if(writeBusy||busyCount||syncFlight){this.checked=!enabled;notice('Attends la fin de l’enregistrement ou de la synchronisation.','info');return;}
       if(enabled){demoBackup={data:state.data,planDay:state.planDay,checks:state.planningChecks,checkKey:state.planningCheckKey};state.data=fictionalEdition(state.data);state.testMode=true;state.testClock=Date.now();createDemoShifts();}
       else{state.data=demoBackup.data;state.planDay=demoBackup.planDay;state.planningChecks=demoBackup.checks;state.planningCheckKey=demoBackup.checkKey;state.testMode=false;demoBackup=null;}
-      state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';viewMemory={};renderedView='';localTerrain=[];fleetPending={};markClean();setTitle();syncBadge();render();if(!enabled)syncNow();
+      state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';viewMemory={};renderedView='';reliefBoard={};localTerrain=[];fleetPending={};markClean();setTitle();syncBadge();render();if(!enabled)syncNow();
     };
     if(clock)clock.onclick=function(){var parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(appNow())).replace(' ','T');
       adminModal('Horloge fictive','<p>Heure de Paris, uniquement dans cette version test.</p><label>Jour et heure<input id="demoDate" type="datetime-local" value="'+esc(parts)+'" required></label>','Appliquer',function(close){var value=$('#demoDate').value;if(!value)return;var day=value.slice(0,10),time=value.slice(11,16),h=Number(time.slice(0,2));var date=new Date(day+'T12:00:00Z');if(h<6)date.setUTCDate(date.getUTCDate()-1);state.testClock=period({date:date.toISOString().slice(0,10),start:time,end:time})[0];close();syncBadge();render();});
@@ -1892,8 +2041,14 @@
     else if(action==='ack'){var t=d.terrain.find(function(x){return x.id===p.id;});if(!t)throw Error('Modification absente.');t.acknowledged=true;t.ackAt=new Date(appNow()).toISOString();t.ackBy=selfPersonId();t.direct=state.role!=='benevole';}
 
     else if(action==='assignVehicleLetter'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(p.vehicleId&&!v)throw Error('Véhicule absent.');d.vehicles.forEach(function(x){if(x.letter===p.letter)x.letter='';});if(v)v.letter=p.letter;}
-    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,title:p.type+' · '+v.plate,body:p.description||'Besoin d’essence',audience:'referents',targets:{referents:true},priority:'Important'});}
-    else if(action==='closeIncident'){var incident=d.incidents.find(function(x){return x.id===p.id;});if(incident)incident.status='Clos';}
+    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,title:p.type+' · '+v.plate,body:p.description||(p.type==='Panne'?'Panne signalée':'Besoin d’essence'),audience:'referents',targets:{referents:true},priority:'Important'});}
+    else if(action==='closeIncident'){var incident=d.incidents.find(function(x){return x.id===p.id;});if(incident){
+      incident.status='Clos';const vehicle=d.vehicles.find(v=>v.id===incident.vehicleId);
+      if(vehicle){
+        vehicle.breakdownAlert=!!RunnerHandover.breakdowns(d,vehicle).length;
+        vehicle.fuelAlert=d.incidents.some(i=>i.vehicleId===vehicle.id&&!i.deleted&&i.type==='Plein à faire'&&i.status!=='Clos');
+      }
+    }}
     else throw Error('Cette opération reste désactivée en version test. Aucun envoi réel effectué.');
     markClean();notice('Version test : modification locale uniquement.','info');return {row:row};
   });}
@@ -2128,8 +2283,11 @@
     if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
     clearTimeout(syncTimer);
     clearTimeout(notice.t);
+    if(reliefCleanup){reliefCleanup();reliefCleanup=null;}
+    reliefPaused=reliefPosts=false;
+    state.terrainShift='';state.vehicleId='';state.fleetFromShift='';localTerrain=[];closeNavDrawer();
     state.sessionExpires=null;
-    viewMemory={};renderedView='';
+    viewMemory={};renderedView='';reliefBoard={};fleetPending={};state.fleetFromShift='';
     try{sessionStorage.removeItem(updateReturnKey);sessionStore().removeItem(resumeKey);}catch(_){}
     $('#noticeText').textContent='';
     $('#appNotice').classList.add('hidden');
@@ -2184,7 +2342,7 @@
         // Ne pas réutiliser une sélection ou des informations privées de l'ancien espace.
         document.querySelectorAll('dialog[open]').forEach(x=>x.close());
         $('#modalRoot').replaceChildren();closeNavDrawer();markClean();
-        viewMemory={};renderedView='';state.adminVehicleView=false;
+        viewMemory={};renderedView='';reliefBoard={};state.adminVehicleView=false;
         state.reviewPage=state.reviewFilter=state.personId=state.vehicleId=state.planDay=state.editFormPerson='';
         state.shiftMode=state.concertMode=state.open='';reliefPaused=false;
         state.user=bundle.user;state.authRole=state.role=bundle.user.role;
@@ -2205,19 +2363,23 @@
       return refreshPending();
     }).then(function(){
       state.syncing=false;syncFlight=null;syncBadge();
-      if(state.user&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||state.page==='form'&&state.data.config.formReceived||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
-      if(state.retryablePending&&navigator.onLine)syncTimer=setTimeout(syncNow,retryDelay);
+      if(state.user&&boardContact===null&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||state.page==='form'&&state.data.config.formReceived||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
+      if(state.user&&state.retryablePending&&navigator.onLine)syncTimer=setTimeout(syncNow,state.syncError?retryDelay:100);
     },function(e){state.syncing=false;syncFlight=null;state.syncError=String(e.message||e);syncBadge();});
     return syncFlight;
   }
 
+  function scheduleSend(){
+    // La ligne et le bandeau affichent l'envoi en cours, sans masquer les boutons.
+    clearTimeout(syncTimer);
+    if(navigator.onLine)syncTimer=setTimeout(syncNow,100);
+  }
   function terrainAction(action,payload){
     if(state.testMode)return demoAction(action,payload).then(function(out){markClean();return out;});
     if(!window.Queue)return Promise.reject(Error('Stockage des actions indisponible.'));
     return Queue.enqueue({action:action,payload:payload,opId:Transport.requestId()}).then(function(){
       markClean();return refreshPending();
-    }).then(function(){notice('Enregistré sur ce téléphone · en attente de confirmation d’envoi.','info');
-      clearTimeout(syncTimer);if(navigator.onLine)syncTimer=setTimeout(syncNow,action==='read'||payload.collection==='messages'?80:1500);
+    }).then(function(){scheduleSend();
       return {queued:true};
     });
   }
@@ -2241,7 +2403,7 @@
     Queue.list().then(function(rows){var host=$('#pendingActions');if(!host)return;host.innerHTML=rows.filter(function(r){return r.authorId===(state.user||{}).id;}).map(function(r){return listRow(({read:'Confirmation de lecture',save:'Enregistrement',incident:'Signalement',closeIncident:'Clôture de signalement'})[r.action]||r.action,new Date(r.at).toLocaleString('fr-FR')+(r.error?' · '+r.error+(r.state==='conflict'?' · À faire arbitrer par l’organisation avant un nouvel envoi.':''):''),r.state==='pending'?'En attente':r.state==='conflict'?'Conflit à résoudre':'Envoi bloqué');}).join('')||'<p>Aucune action en attente.</p>';}).catch(function(e){notice(e.message,'error');});
   }
 
-  function refreshClock(){if(state.user&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
+  function refreshClock(){if(state.user&&boardContact===null&&!document.activeElement?.matches('#findRunner')&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
   setInterval(refreshClock,30000);
   setInterval(()=>{if(state.user&&!state.testMode&&!document.hidden&&navigator.onLine&&!state.syncing&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&Date.now()-state.lastSyncAt>25000)syncNow();},30000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshClock();});

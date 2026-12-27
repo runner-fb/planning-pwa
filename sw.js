@@ -1,7 +1,7 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
  * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'beauregard51';
+const RELEASE = 'beauregard52';
 const PREFIX = 'beauregard-v2-shell-';
 const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
@@ -11,11 +11,13 @@ const SHELL_FILES = [
   './base.css?v=RELEASE',
   './theme.css',
   './themes/2027/theme.css?v=20261028-admin9',
+  './terrain.css?v=RELEASE',
   './config.js',
   './contact-photos.js',
   './js/boot.js',
   './js/terrain-state.js',
   './js/handover.js?v=RELEASE',
+  './js/shift-people.js?v=RELEASE',
   './js/screens-handover.js?v=RELEASE',
   './js/queue.js?v=RELEASE',
   './js/transport.js?v=RELEASE',
