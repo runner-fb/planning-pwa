@@ -19,6 +19,10 @@
   };
   var label = function (p) { return [p.firstName, p.lastName].filter(Boolean).join(" "); };
 
+  function listName(p) {
+    return [p.lastName,p.firstName].filter(Boolean).join(" ");
+  }
+
   var filter = "";
 
   function list(ctx) {
@@ -27,7 +31,7 @@
     var q = filter.trim().toLowerCase();
     if (q) {
       people = people.filter(function (p) {
-        return (label(p) + " " + (p.phone || "") + " " + (p.email || "")).toLowerCase().indexOf(q) >= 0;
+        return (listName(p) + " " + label(p) + " " + (p.phone || "") + " " + (p.email || "")).toLowerCase().indexOf(q) >= 0;
       });
     }
     people = people.slice().sort(function (a, b) {
@@ -39,7 +43,19 @@
     var stats=ctx.data.responseStats,received=stats&&Array.isArray(stats.receivedIds)?new Set(stats.receivedIds.map(String)):null;
     function answered(p){if(received)return received.has(String(p.id));return (ctx.data.forms||[]).some(function(f){return !f.deleted&&f.personId===p.id&&(f.submittedAt||/^(reçu|recu|validé|valide)$/i.test(f.status||''));});}
     var volunteers=all.filter(function(p){return p.role!=='referent'&&p.status!=='Désisté'&&p.active!==false;}),filled=volunteers.filter(answered).length;
-    var rows=people.map(function(p){var flags=(p.role==='referent'?'<span>Référent</span>':'')+'<span>'+ esc(info(p).label)+'</span>'+(p.role==='referent'?'':'<span class="'+(answered(p)?'form-received':'')+'">'+(answered(p)?'Formulaire reçu':'Formulaire non reçu')+'</span>');return '<article class="team-card"><button type="button" class="person-row team-person" data-person="'+esc(p.id)+'">'+root.RunnerPhotos.html(p)+'<span class="person-main"><b>'+esc(label(p))+'</b></span><span class="team-flags">'+flags+'</span></button><div class="team-actions">'+(p.phone?'<a class="contact-icon" href="tel:'+esc(String(p.phone).replace(/[^+0-9]/g,''))+'" aria-label="Appeler '+esc(label(p))+'" title="Appeler">☎</a>':'')+(p.email?'<a class="contact-icon" href="mailto:'+esc(p.email)+'" aria-label="Envoyer un mail à '+esc(label(p))+'" title="Mail">✉</a>':'')+'</div></article>';}).join('');
+    var rows=people.map(function(p){
+      var received=answered(p);
+      var flags=(p.role==='referent'?'<span>Référent</span>':'')+'<span>'+esc(info(p).label)+'</span>';
+      if(p.role!=='referent')flags+='<span class="'+(received?'form-received':'')+'">'+(received?'Formulaire reçu':'Formulaire non reçu')+'</span>';
+      return '<article class="team-card">'+
+        '<button type="button" class="person-row team-person" data-person="'+esc(p.id)+'">'+
+          '<span class="person-main"><b>'+esc(listName(p))+'</b></span>'+
+          root.RunnerPhotos.html(p)+
+          '<span class="team-flags">'+flags+'</span>'+
+        '</button>'+
+        '<div class="team-actions"></div>'+
+      '</article>';
+    }).join('');
     return '<div class="team-search"><input class="search" id="teamSearch" type="search" placeholder="Chercher un nom, un téléphone…" value="'+esc(filter)+'"><div class="team-stats"><span>'+people.length+' / '+all.length+' fiches</span><span>'+all.filter(function(p){return info(p).hasCode;}).length+' codes créés</span><span>'+filled+' / '+volunteers.length+' formulaires bénévoles</span></div></div>'+(ctx.role==='admin'?'<div class="toolbar"><button class="button primary" data-team="new">Nouvelle fiche</button><button class="button secondary" data-team="access">Créer les codes manquants</button></div>':'')+'<div class="card team-list">'+(rows||'<p>Aucune personne ne correspond à cette recherche.</p>')+'</div>';
   }
 

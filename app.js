@@ -47,6 +47,7 @@
     return '<svg class="vehicle-symbol" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'+paths[kind]+'</svg>';
   }
   function navIcon(key){
+    if(key==='mail')return '<span class="br-mail-icon" aria-hidden="true">@</span>';
     if(key==='vehicles'||key==='terrain')return vehicleIcon(key==='vehicles'?'car':'shift');
     const paths={
       home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',dashboard:'M3 3h7v10H3zM14 3h7v6h-7zM14 13h7v8h-7zM3 17h7v4H3z',
@@ -271,8 +272,93 @@
     var matches=((state.data||{}).people||[]).filter(function(p){return !p.deleted&&String(p.firstName).trim().toLowerCase()==='anthony'&&String(p.lastName).trim().toLowerCase()==='bodereau';});
     return matches.length===1?matches[0].id:(state.user||{}).id;
   }
+  function currentMessage(m,source){
+    if(m.deleted||m.resolvedAt||m.active===false)return false;
+    const id=String(m.id||''),me=selfPersonId();
+    if(id.startsWith('vehicle-alert-')){
+      if(state.role!=='referent')return false;
+      const key=m.incidentId||id.slice('vehicle-alert-'.length);
+      const incident=(source.incidents||[]).find(i=>i.id===key||state.testMode&&'demo-'+i.id===key);
+      if(!incident||incident.deleted||incident.status==='Clos')return false;
+      return (source.vehicles||[]).some(v=>v.id===incident.vehicleId&&!v.deleted&&!v.sourceReturned);
+    }
+    if(isVehicleMessage(m)&&state.role!=='referent')return false;
+    if(state.role==='admin')return true;
+    if(m.publicationId){
+      const review=RunnerPlanning.latest(source)?.reviews?.[me];
+      return !!review&&!review.sentAt&&review.publicationId===m.publicationId;
+    }
+    if(m.openingKind==='form'||id.startsWith('opening-')&&m.title==='Le formulaire est ouvert'){
+      return formPending();
+    }
+    return true;
+  }
+  // L'application Réception reste montée pendant les synchronisations de Runner.
+  function openReception(){
+    if(state.authRole!=='admin'||state.role!=='admin'||document.querySelector('#runnerReception')||!canLeave())return;
+    if(!state.testMode&&!navigator.onLine){notice('Connecte-toi au réseau pour ouvrir Réception véhicules.','info');return;}
+    closeNavDrawer();saveScreen();
+    const trial=!!state.testMode,owner=state.user;
+    const dlg=document.createElement('dialog');
+    dlg.id='runnerReception';dlg.setAttribute('aria-label','Administration de Réception véhicules');
+    dlg.innerHTML='<header><button type="button" class="br-back">‹ Runner</button><strong>Réception véhicules</strong><small>'+(trial?'TEST':'Admin')+'</small></header>'+
+      '<div class="br-loading" role="status">Ouverture de Réception véhicules…</div>'+
+      '<iframe title="Administration de Réception véhicules" allow="camera; fullscreen" referrerpolicy="no-referrer" hidden></iframe>';
+    const frame=dlg.querySelector('iframe'),back=dlg.querySelector('.br-back'),progress=dlg.querySelector('.br-loading');
+    let waiting=false,loaded=false,timer,linked=false;
+    const target=new URL('/beauregard-vehicules/',location.origin);
+    target.search='?runnerAdmin=1&embedded=1&version=54'+(trial?'&trial=1':'');
+    const valid=()=>dlg.open&&owner?.id===state.user?.id&&state.authRole==='admin'&&state.role==='admin'&&trial===!!state.testMode;
+    const notifyCar=data=>frame.contentWindow?.postMessage({channel:'beauregard-54',...data},target.origin);
+    function finish(){
+      if(loaded){notifyCar({type:'leave'});return;}
+      dlg.close();
+    }
+    function failed(reason){
+      clearTimeout(timer);
+      progress.hidden=false;progress.textContent=reason;
+      const retry=document.createElement('button');retry.type='button';retry.className='button secondary';retry.textContent='Réessayer';
+      retry.onclick=()=>{dlg.close();dlg.remove();openReception();};progress.append(retry);
+    }
+    async function receive(event){
+      if(event.origin!==target.origin||event.source!==frame.contentWindow||event.data?.channel!=='beauregard-54'||!valid())return;
+      const action=event.data.type;
+      if(action==='ready'&&!waiting&&!linked){
+        waiting=true;
+        try{
+          const pass=trial?null:await Transport.read('vehicleAdminAccess',{});
+          if(!valid())return;
+          if(!trial&&!pass?.ticket)throw Error();
+          linked=true;
+          notifyCar({type:'start',trial,ticket:pass?.ticket||''});
+        }catch(_){failed('Accès indisponible. Vérifie ta connexion et ta session administrateur.');}
+        finally{waiting=false;}
+      }else if(action==='opened'){
+        clearTimeout(timer);loaded=true;progress.hidden=true;frame.hidden=false;frame.focus();
+      }else if(action==='failed'){
+        failed('La connexion à Réception véhicules a échoué. Vérifie le réseau puis réessaie.');
+      }else if(action==='closed'){
+        loaded=false;dlg.close();
+        if(!trial&&event.data.refresh)importReceipts();
+      }
+    }
+    async function importReceipts(){
+      if(state.authRole!=='admin'||state.testMode||!navigator.onLine)return;
+      try{
+        const result=await onlineAction('syncReceivedVehicles',{});
+        if(result?.count)notice('Véhicules actualisés dans Runner · '+result.count,'success');
+      }catch(_){notice('Les dossiers restent dans Réception. Dans Préparer, ouvre Besoins véhicules pour actualiser les prises en charge.','error');}
+    }
+    back.onclick=finish;
+    dlg.oncancel=e=>{e.preventDefault();finish();};
+    dlg.onclose=()=>{clearTimeout(timer);window.removeEventListener('message',receive);dlg.remove();};
+    document.body.append(dlg);dlg.showModal();
+    window.addEventListener('message',receive);
+    timer=setTimeout(()=>failed('Réception véhicules ne répond pas. Tu peux revenir dans Runner.'),60000);
+    frame.src=target.href;
+  }
   function viewData(){
-    var source=state.data||{},d=Object.assign({},source,{messages:(source.messages||[]).filter(function(m){return !isVehicleMessage(m)||state.role==='referent';})});if(state.role==='benevole'||state.role==='referent'){
+    var source=state.data||{},d=Object.assign({},source,{messages:(source.messages||[]).filter(function(m){return currentMessage(m,source);})});if(state.role==='benevole'||state.role==='referent'){
       const published=RunnerPlanning.latest(d),snap=published?.snapshot;
       if(state.page==='form')d.shifts=d.config.formSlots||d.shifts;else d.shifts=snap?.shifts||[];
       if(snap){d.assignments=snap.assignments||[];d.rotations=snap.rotations||[];}
@@ -289,9 +375,9 @@
     label.textContent=state.testMode?'Camille Test':admin?'Anthony':(state.user||{}).name||'Mon espace';
     document.body.classList.toggle('br-admin',admin);
     if(admin)$('#appShell .topbar').after(host);else if(host.parentElement!==label.parentElement)label.after(host);
-    host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','Admin','Administration'],['referent','Référent','Référent'],['benevole','Bénévole','Bénévole'],['fleetadmin','Parc auto','Parc automobile']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div><div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
+    host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','Admin','Administration'],['referent','Référent','Référent'],['benevole','Bénévole','Bénévole']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div>'+(state.role==='admin'?'<button type="button" class="br-reception" data-view-role="fleetadmin" aria-haspopup="dialog">'+navIcon('vehicles')+' Réception véhicules <span aria-hidden="true">›</span></button>':'')+'<div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
     document.body.classList.toggle('runner-header',admin||['referent','benevole'].includes(state.role));
-    host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;closeNavDrawer();state.reviewPage='all';state.reviewFilter='';state.expandedShift='';state.fleetFromShift='';state.adminVehicleView=b.dataset.viewRole==='fleetadmin';state.role=state.adminVehicleView?'admin':b.dataset.viewRole;state.page=state.adminVehicleView?'vehicles':state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
+    host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(b.dataset.viewRole==='fleetadmin'){openReception();return;}if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;closeNavDrawer();state.reviewPage='all';state.reviewFilter='';state.expandedShift='';state.fleetFromShift='';state.adminVehicleView=false;state.role=b.dataset.viewRole;state.page=state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
   }
   function isVehicleMessage(m){return m.audience==='referents'||String(m.id||'').indexOf('vehicle-alert-')===0;}
   function setTitle() {
@@ -1234,14 +1320,23 @@
   function addressButtons(p,team=false){
     const name=esc([p.firstName,p.lastName].filter(Boolean).join(' ')),number=String(p.phone||'').replace(/[^+0-9]/g,'');
     function route(type,text){
-      const attrs=number&&!state.testMode?'href="'+type+':'+esc(number)+'"':'type="button" data-phone="'+type+'" data-id="'+esc(p.id)+'"';
-      const tag=attrs.startsWith('href')?'a':'button';
-      return '<'+tag+' class="br-quick" '+attrs+' aria-label="'+text+' · '+name+'">'+navIcon(type)+text+'</'+tag+'>';
+      const mail=type==='mail',address=mail?String(p.email||'').trim():number;
+      const content=navIcon(type)+text;
+      const label=text+' · '+name;
+      if(state.testMode||(!team&&!address)){
+        return '<button type="button" class="br-quick" data-phone="'+type+'" data-id="'+esc(p.id)+'" aria-label="'+label+'">'+content+'</button>';
+      }
+      if(!address){
+        const reason=mail?'Adresse e-mail manquante':'Numéro manquant';
+        return '<button type="button" class="br-quick" disabled title="'+reason+'" aria-label="'+label+' · '+reason+'">'+content+'</button>';
+      }
+      return '<a class="br-quick" href="'+(mail?'mailto':type)+':'+esc(address)+'" aria-label="'+label+'">'+content+'</a>';
     }
-    const mobile=(number||p.canCall||(p.canCall===undefined&&state.role==='benevole'&&!p.phone&&p.id!==selfPersonId())||state.testMode)?route('sms','SMS')+route('tel','Appeler'):'<small class="br-no-phone">Sans numéro</small>';
-    const email=p.email&&!state.testMode?'<a class="br-quick" href="mailto:'+esc(p.email)+'" aria-label="Écrire à '+name+'">'+navIcon('messages')+'Mail</a>':state.testMode?route('mail','Mail'):'';
+    const mobile=(team||number||p.canCall||(p.canCall===undefined&&state.role==='benevole'&&!p.phone&&p.id!==selfPersonId())||state.testMode)?route('sms','SMS')+route('tel','Appeler'):'<small class="br-no-phone">Sans numéro</small>';
+    if(!team)return mobile;
+    const email=route('mail','Mail');
     const plan='<button type="button" class="br-quick" data-person-plan="'+esc(p.id)+'" aria-label="Planning de '+name+'">'+navIcon('planning')+'Planning</button>';
-    return team?email+mobile+plan:mobile;
+    return email+mobile+plan;
   }
   function wireContactActions(c,d){
     c.querySelectorAll('[data-person-plan]').forEach(b=>b.onclick=()=>{
@@ -1851,10 +1946,7 @@
   }
   function renderVehicles(c,d) {
     if(['referent','benevole'].includes(state.role)){renderFleet(c,d);return;}
-    if(state.role==='admin'&&state.adminVehicleView){
-      if(state.testMode){renderFleet(c,d);c.insertAdjacentHTML('afterbegin','<h2>Parc auto · véhicules de test</h2>');return;}
-      c.innerHTML='<iframe class="vehicles-app" title="Administration Véhicules" src="https://runner-fb.github.io/beauregard-vehicules/?runnerAdmin=1&amp;embedded=1" allow="camera"></iframe>';return;}
-    if(state.role==='admin'&&!state.adminVehicleView){renderVehicleNeeds(c,d);return;}
+    if(state.role==='admin'){renderVehicleNeeds(c,d);return;}
 
     var rows=activeRows(d,'vehicles'), v=(d.vehicles||[]).find(function(x){return x.id===state.vehicleId&&!x.deleted;});
     if(!v) {c.innerHTML=(state.role==='admin'?vehicleSettings(d):'')+(state.role==='vehicles'?'<a class="button primary" href="./reception.html">Réception / retour véhicule</a>':'')+(d.vehicles||[]).filter(function(x){return !x.deleted;}).map(function(x){return '<button class="card person-row" data-vehicle="'+esc(x.id)+'"><span class="person-main"><b>'+esc(x.plate||'Véhicule')+'</b><small>'+esc([x.make,x.model].filter(Boolean).join(' '))+'</small></span><span class="badge">'+(x.active===false?'HS':'En service')+'</span></button>';}).join('');if(!c.innerHTML)c.innerHTML=empty('Aucun véhicule','Les véhicules reçus apparaîtront ici.');wireManagement();wireVehicleSettings();return;}
@@ -2007,7 +2099,7 @@
       if(role!==state.authRole && !(state.authRole==='admin' && ['referent','benevole'].includes(role)))return;
       if(!allowedScreen(role,back.page))return;
       state.role=role;
-      state.adminVehicleView=!!(role==='admin' && back.fleet && back.page==='vehicles');
+      state.adminVehicleView=false;
       state.page=back.page;
       if(state.page==='planning'){
         if(['mine','all','review','requests'].includes(back.tab) ||
@@ -2217,7 +2309,7 @@
     else if(action==='ack'){var t=d.terrain.find(function(x){return x.id===p.id;});if(!t)throw Error('Modification absente.');t.acknowledged=true;t.ackAt=new Date(appNow()).toISOString();t.ackBy=selfPersonId();t.direct=state.role!=='benevole';}
 
     else if(action==='assignVehicleLetter'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(p.vehicleId&&!v)throw Error('Véhicule absent.');d.vehicles.forEach(function(x){if(x.letter===p.letter)x.letter='';});if(v)v.letter=p.letter;}
-    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':p.type==='Casse'?'damageAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,title:p.type+' · '+v.plate,body:p.description||(p.type==='Panne'?'Panne signalée':p.type==='Casse'?'Casse signalée':'Besoin d’essence'),audience:'referents',targets:{referents:true},priority:'Important'});}
+    else if(action==='incident'){var v=d.vehicles.find(function(x){return x.id===p.vehicleId;});if(!v)throw Error('Véhicule absent.');v[p.type==='Plein à faire'?'fuelAlert':p.type==='Casse'?'damageAlert':'breakdownAlert']=true;row=put('incidents',Object.assign({},p,{status:'Ouvert'}));put('messages',{id:'vehicle-alert-demo-'+row.id,incidentId:row.id,title:p.type+' · '+v.plate,body:p.description||(p.type==='Panne'?'Panne signalée':p.type==='Casse'?'Casse signalée':'Besoin d’essence'),audience:'referents',targets:{referents:true},priority:'Important'});}
     else if(action==='closeIncident'){var incident=d.incidents.find(function(x){return x.id===p.id;});if(incident){
       incident.status='Clos';const vehicle=d.vehicles.find(v=>v.id===incident.vehicleId);
       if(vehicle){
@@ -2461,6 +2553,7 @@
   setInterval(()=>{if(state.user&&!Transport.token())endSession(true);},15000);
   window.logout=()=>endSession(false);
   function endSession(forced) {
+    document.querySelector('#runnerReception')?.close();
     if(!forced&&!canLeave())return;
     if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
     clearTimeout(syncTimer);
