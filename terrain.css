@@ -293,3 +293,35 @@ body:has(#runnerReception[open]){overflow:hidden}
 #runnerReception [hidden]{display:none!important}
 #runnerReception .br-loading{padding:24px;line-height:1.55;max-width:500px;margin:auto}
 #runnerReception .br-loading button{display:block;width:100%;margin-top:16px}
+
+/* Alertes Runner */
+#alertBell[hidden],#runnerAlerts [hidden]{display:none!important}
+#alertBell{display:grid;place-items:center;position:relative;flex:0 0 42px;min-width:42px;width:42px;padding:0;min-height:44px;background:transparent;color:var(--text,#111716);border:0;cursor:pointer}
+#alertBell.ra-on::after{position:absolute;content:"";width:10px;height:10px;border-radius:50%;right:5px;top:7px;background:#046341;border:2px solid #fff}
+#runnerAlerts{padding:0 18px 18px;color:#11241d;border:1px solid #acd9cd;background:white;width:min(94vw,435px);max-width:94vw;max-height:90dvh;overflow:auto;border-radius:21px;overscroll-behavior:contain}
+#runnerAlerts::backdrop{background:#0b241dcc}
+#runnerAlerts header{display:flex;align-items:center;justify-content:space-between;margin:0 -18px 14px;padding:13px 15px 13px 18px;background:#a5f5f1;border-bottom:2px solid #11241d}
+#runnerAlerts h2{margin:0;font:800 1.36rem/1.2 system-ui}
+#runnerAlerts p,#runnerAlerts small{font-size:.92rem;line-height:1.4;margin:8px 0}
+#runnerAlerts button{display:block;width:100%;margin-top:10px;padding:12px 10px;min-height:46px;color:white;background:#075d40;border:1px solid #075d40;box-shadow:none;border-radius:12px;font:700 .94rem/1.22 system-ui;cursor:pointer}
+#runnerAlerts .ra-close{width:44px;height:44px;margin:0;background:#ffffffa8;color:#11241d;font-size:1.55rem;padding:0;border-color:#76b9ad}
+#runnerAlerts .ra-outline{background:#eefaf6;color:#124c39}
+#runnerAlerts .ra-off{color:#8e2c36;background:white;border-color:#d6b3b8}
+#runnerAlerts .ra-state{display:inline-block;background:#eff3f5;color:#465452;padding:6px 10px;border-radius:7px;font-size:.85rem;font-weight:750;margin:0 0 14px}
+#runnerAlerts .ra-state.active{background:#cff9de;color:#11573b}
+#runnerAlerts fieldset{margin:0;padding:0;border:0;min-width:0}
+#runnerAlerts legend{font-weight:780;padding:0 0 8px}
+#runnerAlerts label{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font-weight:720;font-size:1rem;margin:0;border-top:1px solid #d5e7e1;padding:11px 0}
+#runnerAlerts small,#runnerAlerts .ra-privacy{display:block;font-weight:500;line-height:1.42;font-size:.84rem;margin:3px 0 0;color:#3b5a52}
+#runnerAlerts input[type=checkbox]{width:24px;height:24px;min-height:24px;flex-shrink:0;appearance:auto;accent-color:#08613e;margin:0}
+#runnerAlerts .ra-fleet{padding:12px;margin-bottom:12px;background:#fff2c9;border-radius:10px}
+#runnerAlerts .ra-error{color:#962e23}
+#runnerAlerts button:disabled{opacity:.55}
+#runnerAlerts #ra-feedback:empty{margin:0}
+@media(max-width:450px){
+ body.runner-header .topbar:has(#alertBell:not([hidden])) .topbar-user{max-width:53%;gap:0}
+ body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand small{white-space:normal;font-size:.71rem}
+ body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-logo{width:36px;flex:0 0 36px;height:44px}
+ body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand b{font-size:clamp(11px,3.38vw,14px)}
+ body.runner-header .topbar #userLabel{overflow-wrap:anywhere;white-space:normal;font-size:12px}
+}

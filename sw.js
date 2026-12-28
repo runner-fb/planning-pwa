@@ -1,7 +1,7 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
  * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'beauregard54';
+const RELEASE = 'beauregard55';
 const PREFIX = 'beauregard-v2-shell-';
 const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
@@ -23,6 +23,7 @@ const SHELL_FILES = [
   './js/transport.js?v=RELEASE',
   './js/screens-team.js?v=RELEASE',
   './js/screens-shifts.js',
+  './js/notifications.js?v=RELEASE',
   './app.js?v=RELEASE',
   './js/admin-ux.js?v=RELEASE',
   './assets/beauregard-2027.jpg',
@@ -117,13 +118,33 @@ self.addEventListener('fetch', (e) => {
   }));
 });
 
+// Une notification n'ouvre qu’un écran connu de Runner, jamais une URL du message.
 self.addEventListener('push',event=>{
-  if(!event.data)return;
-  const data=event.data.json(),destination=data.destination==='messages'?'messages':'validation';
-  event.waitUntil(self.registration.showNotification(data.title||'Beauregard',{icon:'./icon-192.png',tag:data.id,data:{destination},body:'Ouvre ton espace pour consulter les détails.'}));
+  let msg={};try{msg=event.data?.json()||{}}catch(_){}
+  const hour=/^\d\d:\d\d$/.test(msg.hour||'')?msg.hour:'';
+  const types=new Map([
+    ['planning',[msg.reminder?'Pense à valider ton planning':msg.changed?'Ton planning a changé':'Ton planning est disponible','Ouvre Runner pour le vérifier.','validation']],
+    ['shifts',['Ton shift commence bientôt',hour?'Début prévu à '+hour+'. Vérifie ton affectation.':'Vérifie ton affectation dans Runner.','planning']],
+    ['messages',[msg.urgent?'Message urgent':'Message important','Ouvre Runner pour le lire.','messages']],
+    ['vehicles',['Contrôle véhicule bloqué','Vérifie si une intervention est nécessaire.','blocages']],
+    ['test',['Beauregard · Test réussi','Cet appareil reçoit les notifications.','notifications']]
+  ]);
+  const [title,body,destination]=types.get(msg.kind)||['Beauregard','Une information t’attend dans Runner.',msg.destination==='messages'?'messages':'validation'];
+  event.waitUntil(self.registration.showNotification(title,{body,icon:'./icon-192.png',badge:'./icon-192.png',
+    tag:'runner-'+(msg.kind==='vehicles'?'blocages':String(msg.id||destination).slice(0,40)),data:{destination}}));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
-  const url=new URL('./',self.registration.scope);url.hash=event.notification.data?.destination==='messages'?'messages':'validation';
-  event.waitUntil(clients.openWindow(url.href));
+  const dest=event.notification.data?.destination;
+  const url=new URL('./',self.registration.scope);
+  if(['planning','validation','messages','blocages','notifications'].includes(dest))url.hash=dest;
+  event.waitUntil((async()=>{
+    for(const c of await self.clients.matchAll({type:'window'})){
+      const open=new URL(c.url);
+      if(open.origin!==url.origin||![url.pathname,url.pathname+'index.html'].includes(open.pathname)||open.search)continue;
+      try{await c.focus();c.postMessage({type:'RUNNER_ALERT',destination:dest});return}catch(_){}
+    }
+    await self.clients.openWindow(url.href);
+  })());
 });
+

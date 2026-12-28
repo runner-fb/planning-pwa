@@ -370,6 +370,11 @@
     return out;
   }
   function identityHeader(){
+    if(typeof RunnerAlerts!=='undefined')RunnerAlerts.show(state.authRole||state.role,state.testMode,()=>{
+      if(state.authRole!=='admin'||state.testMode||!canLeave())return;
+      if(state.role!=='admin'){state.role='admin';state.page='dashboard';state.adminVehicleView=false;nav();setTitle();render();}
+      openReception();
+    });
     var admin=(state.authRole||state.role)==='admin',label=$('#userLabel'),host=$('#identityExtras');
     if(!host){host=document.createElement('div');host.id='identityExtras';label.parentElement.insertBefore(host,label.nextSibling);}
     label.textContent=state.testMode?'Camille Test':admin?'Anthony':(state.user||{}).name||'Mon espace';
@@ -578,7 +583,7 @@
     if (p === "syncstatus") return renderSyncStatus(c);
     if (p === "prepare") return renderPreparation(c,d);
     if (p === "dashboard") return renderAdminDashboard(c, d);
-    if (p === "home") {renderHome(c, d);offerPush(c,d);return showActions(c,d);}
+    if (p === "home") {renderHome(c, d);return showActions(c,d);}
     if (p === "team") return renderTeam(c, d);
     if (p === "creneaux") return renderCreneaux(c, d);
     if (p === "concerts") return renderConcerts(c, d);
@@ -2109,7 +2114,21 @@
       }
     }catch(_){}
   }
+  function pushPanel(){
+    if(!state.user||!['#notifications','#blocages'].includes(location.hash))return false;
+    const fleet=location.hash==='#blocages';
+    history.replaceState(history.state,'',location.pathname+location.search);
+    if(!state.testMode&&typeof RunnerAlerts!=='undefined')RunnerAlerts.open(fleet);
+    return true;
+  }
+  navigator.serviceWorker?.addEventListener?.('message',e=>{
+    if(e.data?.type!=='RUNNER_ALERT'||!['planning','messages','validation','notifications','blocages'].includes(e.data.destination))return;
+    if(document.querySelector('dialog[open]')||state.testMode){notice('Termine ton action avant de consulter cette notification.','info');return;}
+    if(state.user&&!canLeave())return;
+    location.hash=e.data.destination;
+  });
   window.addEventListener('hashchange',()=>{
+    if(pushPanel())return;
     if(!state.user||!['#validation','#demandes','#planning','#messages'].includes(location.hash))return;
     if(!canLeave())return;
     if(location.hash==='#messages'){go('messages');return;}
@@ -2141,6 +2160,7 @@
     render();
     syncBadge();
     wirePageContent();
+    pushPanel();
   }
 
   /* ---------- Envoi ---------- */
@@ -2377,19 +2397,6 @@
     const started=(d.forms||[]).some(f=>currentForm(f,d,id)&&Date.parse(f.startedAt)<close);
     return Number.isFinite(close) && appNow()<=close+(started?1800000:0);
   }
-  function offerPush(c,d){
-    if(state.testMode||!['referent','benevole'].includes(state.role)||!d.config.pushKey||!('serviceWorker' in navigator)||!window.PushManager||!window.Notification||Notification.permission==='denied')return;
-    const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Recevoir les notifications sur ce téléphone';c.append(b);
-    const key='runner-push-'+selfPersonId();if(sessionStorage.getItem(key)===Transport.session()?.expires){b.remove();return;}
-    b.onclick=async()=>{b.disabled=true;try{
-      if(await Notification.requestPermission()!=='granted'){b.remove();return;}
-      const reg=await navigator.serviceWorker.ready;
-      const raw=atob(d.config.pushKey.replace(/-/g,'+').replace(/_/g,'/'));
-      const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(raw,c=>c.charCodeAt(0))});
-      await Transport.mutate('runnerSubscribe',{subscription:sub.toJSON()});
-      sessionStorage.setItem(key,Transport.session().expires);b.remove();
-    }catch(error){notice('Les notifications n’ont pas pu être activées. Tu peux réessayer.','error');b.disabled=false;}};
-  }
   function showActions(c,d){
     const pub=RunnerPlanning.latest(d),r=pub?.reviews?.[selfPersonId()],rows=[];
     if(formPending())rows.push(['Compléter ton formulaire de disponibilités','form','Prioritaire',d.config.closeAt]);
@@ -2561,6 +2568,7 @@
     if(reliefCleanup){reliefCleanup();reliefCleanup=null;}
     reliefPaused=reliefPosts=false;
     state.terrainShift='';state.vehicleId='';state.fleetFromShift='';localTerrain=[];closeNavDrawer();
+    if(typeof RunnerAlerts!=='undefined')RunnerAlerts.end();
     state.sessionExpires=null;
     viewMemory={};renderedView='';reliefBoard={};fleetPending={};state.fleetFromShift='';
     try{sessionStorage.removeItem(updateReturnKey);sessionStore().removeItem(resumeKey);}catch(_){}
