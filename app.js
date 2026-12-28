@@ -238,6 +238,7 @@
     if(state.testMode)return Promise.resolve(0);
     if (!window.Queue) return Promise.resolve(0);
     return Queue.list().then(function(rows){
+      if(state.testMode)return 0;
       const authorId=state.user?.id,own=rows.filter(r=>r.authorId===authorId);
       const pending=RunnerTerrain.pending(own,authorId);
       state.retryablePending=own.filter(r=>r.state==='pending').length;
@@ -389,6 +390,7 @@
     identityHeader();
     document.body.classList.toggle('volunteer-space',['benevole','referent'].includes(state.role));
     document.body.classList.toggle('admin-space',state.role==='admin');
+    trainingStrip();
     wireTestControls();
     document.body.classList.toggle('referent-space',state.role==='referent');
     document.body.dataset.currentPage=state.page;
@@ -414,6 +416,7 @@
     if (dn) dn.innerHTML = groups.map(function(g){
       return '<div class="nav-group-label">'+esc(g.title)+'</div>'+g.items.map(function(it){return make(it);}).join('');
     }).join('');
+    if(dn&&referenceTraining())dn.insertAdjacentHTML('beforeend',trainingButton('nav-link'));
     var mn = $("#mobileNav");
     if (mn) {
       var primary = NAV_MOBILE[state.role] || NAV_MOBILE.benevole;
@@ -456,6 +459,7 @@
       groups.map(function(g){return '<div class="nav-drawer-section"><div class="nav-drawer-heading">'+esc(g.title)+'</div>'+g.items.map(function(it){
         return '<button type="button" class="nav-drawer-link'+(state.page===it[1]?' active':'')+'" data-page="'+it[1]+'"'+(state.page===it[1]?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+navIcon(it[1])+'</span><span>'+esc(it[0])+'</span></button>';
       }).join('')+'</div>';}).join('');
+    if(referenceTraining())drawer.insertAdjacentHTML('beforeend',trainingButton('nav-drawer-link'));
     $("#appShell").appendChild(drawer);
     drawer.oncancel=e=>{e.preventDefault();closeNavDrawer();more.focus();};
     drawer.onclick=e=>{if(e.target===drawer){const r=drawer.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)closeNavDrawer();}};
@@ -486,6 +490,7 @@
   document.addEventListener('keydown',function(e){if(e.key==='Escape' && $("#navDrawer")){closeNavDrawer();var b=$("#navMore");if(b)b.focus();}});
 
   function wireNav() {
+    document.querySelectorAll('button[data-training]').forEach(b=>b.onclick=trainingPrompt);
     Array.prototype.forEach.call(document.querySelectorAll("button[data-page], a[data-page]"), function (b) {
       b.onclick = function () { var section=b.dataset.openSetup; go(b.dataset.page); if(section && state.page === "setup") {state.open=section;render();var el=document.querySelector("[data-setup=\""+section+"\"]");if(el)el.scrollIntoView({block:"start",behavior:"smooth"});} };
     });
@@ -1766,7 +1771,7 @@
   }
   function saveRelief(payload){
     var d=reliefView(viewData()),op=Transport.requestId();payload.expected??=RunnerHandover.expectations(d,payload);
-    var rows=RunnerHandover.prepare(d,{id:(state.user||{}).id,role:state.role},payload,op);
+    var rows=RunnerHandover.prepare(d,{id:state.testMode?selfPersonId():(state.user||{}).id,role:state.role},payload,op);
     if(state.testMode){
       const copy=JSON.parse(JSON.stringify(state.data));copy.terrain.push(...rows);
       RunnerOperational.apply(copy,{id:selfPersonId()},payload,op,rows,new Date(appNow()).toISOString());state.data=copy;
@@ -1774,7 +1779,7 @@
     }
     return Queue.enqueue({action:'runnerRelief',payload:payload,opId:op}).then(refreshPending).then(function(){scheduleSend();return {op};});
   }
-  window.addEventListener('runner-relief-sent',function(e){if(!state.user||!e.detail||e.detail.authorId!==state.user.id)return;var rows=e.detail.rows||[];state.data.terrain=(state.data.terrain||[]).filter(function(t){return !rows.some(function(r){return r.id===t.id;});}).concat(rows.map(r=>({...r,awaitingSnapshot:true})));saveLocal();});
+  window.addEventListener('runner-relief-sent',function(e){if(state.testMode||!state.user||!e.detail||e.detail.authorId!==state.user.id)return;var rows=e.detail.rows||[];state.data.terrain=(state.data.terrain||[]).filter(function(t){return !rows.some(function(r){return r.id===t.id;});}).concat(rows.map(r=>({...r,awaitingSnapshot:true})));saveLocal();});
   function renderTerrain(c,d){
     if(reliefPosts){renderPostChanges(c,d);var back=document.createElement('button');back.className='button secondary';back.textContent='‹ Relève en direct';back.onclick=function(){reliefPosts=false;render();};c.prepend(back);return;}
     if(!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
@@ -2160,7 +2165,7 @@
     render();
     syncBadge();
     wirePageContent();
-    pushPanel();
+    if(!pushPanel()&&!state.testMode&&typeof RunnerAlerts!=='undefined')RunnerAlerts.welcome(state.user?.id);
   }
 
   /* ---------- Envoi ---------- */
@@ -2256,12 +2261,71 @@
   // The rehearsal lives only in memory: production cache, transport and queue stay separate.
   var demoBackup=null;
   function appNow(){return state.testMode&&Number.isFinite(state.testClock)?state.testClock:Date.now();}
+  // Un référent garde son rôle pendant l'exercice. Aucun identifiant du parc réel
+  // ni aucun contact ne sert à constituer l'équipe d'entraînement.
+  function referenceTraining(){
+    return state.authRole==='referent'&&state.role==='referent';
+  }
+  function trainingButton(css){
+    if(!referenceTraining()||state.testMode)return '';
+    return '<button type="button" class="'+css+' ref-train" data-training aria-haspopup="dialog"><span class="nav-icon">'+navIcon('terrain')+'</span><span>Mode test</span></button>';
+  }
+  function trainingPrompt(){
+    if(!referenceTraining()||!canLeave())return;
+    closeNavDrawer();
+    const leave=!!state.testMode;
+    adminModal(leave?'Quitter le mode test ?':'Essayer le mode test',
+      leave?'<p>Tes exercices seront effacés. Tu retrouveras ton équipe et ton planning réels.</p>':
+      '<p>Entraîne-toi avec une équipe et trois véhicules fictifs. Tu peux gérer une relève, signaler une panne ou rédiger un message.</p><p><strong>Aucun envoi à l’équipe.</strong> Tout reste sur cet écran et disparaît quand tu quittes le test ou recharges la page.</p>',
+      leave?'Revenir au réel':'Démarrer le test',close=>{
+        if(!referenceTraining()||leave!==!!state.testMode)return;
+        close();changeTestMode(!leave);
+      });
+  }
+  function trainingStrip(){
+    let box=$('#refTraining');
+    if(!referenceTraining()||!state.testMode){if(box)box.remove();return;}
+    if(!box){
+      box=document.createElement('section');box.id='refTraining';box.setAttribute('aria-label','Exercice en cours');
+      $('#appShell .topbar').after(box);
+      box.innerHTML='<b>Mode test · données fictives</b><div><button id="testClock" type="button">Régler l’heure</button><button type="button" id="quitTraining">Quitter le test</button></div>';
+      box.querySelector('#quitTraining').onclick=trainingPrompt;
+    }
+  }
+  function changeTestMode(enabled){
+    if(!state.user||(!referenceTraining()&&state.authRole!=='admin')||enabled===!!state.testMode)return false;
+    if(writeBusy||busyCount||syncFlight||state.startingForm||$('#modalRoot [role=dialog]')||document.querySelector('dialog[open]')){
+      notice('Attends la fin de l’action en cours puis réessaie.','info');return false;
+    }
+    const keys=['data','planDay','planningChecks','planningCheckKey','terrainShift','reviewPage','reviewFilter','formStarted','pendingReads','pendingMessageReads','pendingTerrainAcks','pending','blocked','retryablePending','syncError','fleetFromShift','expandedShift','openingReview'];
+    if(enabled){
+      const backup=Object.fromEntries(keys.map(k=>[k,state[k]]));
+      const fiction=fictionalEdition(state.data);
+      if(!fiction.shifts.length){notice('Configure les créneaux du festival avant de démarrer la version test.','error');return false;}
+      demoBackup={state:backup,fleetPending,localTerrain,reliefPending};clearTimeout(syncTimer);
+      const pending=RunnerTerrain.pending([],'demo-person-0');
+      Object.assign(state,{data:fiction,testMode:true,testClock:Date.now(),pending:0,blocked:0,retryablePending:0,syncError:'',
+        pendingMessageReads:pending.reads,pendingReads:pending.publications,pendingTerrainAcks:pending.acks,
+        reviewPage:'all',reviewFilter:'',openingReview:'',formStarted:'',expandedShift:'',fleetFromShift:''});
+      localTerrain=[];reliefPending=[];fleetPending={};
+      createDemoShifts();
+    }else{
+      if(!demoBackup)return false;
+      Object.assign(state,demoBackup.state,{testMode:false,testClock:null});
+      fleetPending=demoBackup.fleetPending;localTerrain=demoBackup.localTerrain;reliefPending=demoBackup.reliefPending;
+      demoBackup=null;
+    }
+    if(referenceTraining())state.page=enabled?'terrain':'home';
+    state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';
+    viewMemory={};renderedView='';reliefBoard={};reliefPaused=false;reliefPosts=false;
+    markClean();nav();setTitle();syncBadge();render();
+    if(!enabled)syncNow();
+    return true;
+  }
   function wireTestControls(){
     var toggle=$('#testModeSwitch'),clock=$('#testClock');
-    if(toggle)toggle.onchange=function(){var enabled=this.checked;if(!canLeave()){this.checked=!enabled;return;}if(writeBusy||busyCount||syncFlight){this.checked=!enabled;notice('Attends la fin de l’enregistrement ou de la synchronisation.','info');return;}
-      if(enabled){demoBackup={data:state.data,planDay:state.planDay,checks:state.planningChecks,checkKey:state.planningCheckKey};state.data=fictionalEdition(state.data);state.testMode=true;state.testClock=Date.now();createDemoShifts();}
-      else{state.data=demoBackup.data;state.planDay=demoBackup.planDay;state.planningChecks=demoBackup.checks;state.planningCheckKey=demoBackup.checkKey;state.testMode=false;demoBackup=null;}
-      state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';viewMemory={};renderedView='';reliefBoard={};localTerrain=[];fleetPending={};markClean();setTitle();syncBadge();render();if(!enabled)syncNow();
+    if(toggle)toggle.onchange=function(){
+      if(!canLeave()||!changeTestMode(this.checked))this.checked=!!state.testMode;
     };
     if(clock)clock.onclick=function(){var parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(appNow())).replace(' ','T');
       adminModal('Horloge fictive','<p>Heure de Paris, uniquement dans cette version test.</p><label>Jour et heure<input id="demoDate" type="datetime-local" value="'+esc(parts)+'" required></label>','Appliquer',function(close){var value=$('#demoDate').value;if(!value)return;var day=value.slice(0,10),time=value.slice(11,16),h=Number(time.slice(0,2));var date=new Date(day+'T12:00:00Z');if(h<6)date.setUTCDate(date.getUTCDate()-1);state.testClock=period({date:date.toISOString().slice(0,10),start:time,end:time})[0];close();syncBadge();render();});
@@ -2273,11 +2337,24 @@
     const date=d.shifts[0]?.date;
     if(date)d.concerts=[{id:'co-2027-test',date,artist:'Groupe fictif',start:'20:00',end:'20:45',active:true}];
     d.people=Array.from({length:24},(_,i)=>({id:'demo-person-'+i,firstName:['Camille','Lou','Alex','Nora','Sam','Alix'][i%6],lastName:'Test '+(i+1),email:'test'+i+'@example.invalid',role:i===6?'referent':'benevole',active:true,status:'Actif',wednesday:true}));
+    if(referenceTraining()){
+      const year=Number(source.config.year)||2027;
+      d.user.role=d.people[0].role='referent';
+      d.shifts=['07-01','07-02'].flatMap((date,index)=>[
+        ['14:00','18:00'],['18:00','23:00'],['23:00','03:00']
+      ].map(([start,end],n)=>{
+        const iso=year+'-'+date;
+        const day=new Intl.DateTimeFormat('fr-FR',{weekday:'long',timeZone:'Europe/Paris'}).format(new Date(iso+'T12:00:00Z'));
+        return {id:'training-'+index+'-'+n,name:'Shift '+(n+1),day,date:iso,start,end,active:true};
+      }));
+      d.concerts=[{id:'co-2027-test',date:d.shifts[0].date,artist:'Groupe fictif',start:'20:00',end:'20:45',active:true}];
+      d.config.closeAt=year+'-07-04T20:00:00.000Z';
+      d.config.formSlots=d.shifts;d.config.epoch='training-'+year;
+    }
     return d;
   }
   function createDemoShifts(){
     var d=state.data,ps=activeRows(d,'people').filter(function(p){return p.status!=='Désisté'&&(p.role!=='referent'||p.id===selfPersonId());}),slots=activeRows(d,'shifts').slice().sort(function(a,b){return period(a)[0]-period(b)[0];});
-    if(!slots.length){state.data=demoBackup.data;state.testMode=false;demoBackup=null;notice('Configure les créneaux du festival avant de démarrer la version test.','error');return;}
     var testConcert = (d.concerts || []).find(function (concert) { return concert.id === 'co-2027-test'; });
     if (testConcert) testConcert.active = true;
     d.shifts=JSON.parse(JSON.stringify(slots));d.assignments=[];d.rotations=[];d.simulations=[];d.publications=[];d.terrain=[];d.incidents=[];d.messages=[];d.reads=[];d.deliveries=[];
@@ -2285,8 +2362,26 @@
     var days=Array.from(new Set(slots.map(function(s){return s.date;}))).sort(),vehicles=activeRows(d,'vehicles');
     days.forEach(function(day,di){var daily=slots.filter(function(s){return s.date===day&&!s.brunch;});if(!daily.length)daily=slots.filter(function(s){return s.date===day;});daily.forEach(function(sh,i){ps.filter(function(p,n){return (n+di)%daily.length===i;}).forEach(function(p,n){var role=p.driverOnly||p.noLoader?'Conducteur':n%2?'Chargeur':'Conducteur',v=vehicles.length?vehicles[n%vehicles.length]:null;d.assignments.push({id:'demo-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id});d.rotations.push({id:'demo-r-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id,start:sh.start,end:sh.end,role:role,vehicleId:role==='Conducteur'&&vehicles[Math.floor(n/2)]?vehicles[Math.floor(n/2)].id:''});});});});
     d.config=Object.assign({},d.config,{validated:true});
+    if(referenceTraining()){
+      // Trois navettes par créneau. Aucun conducteur sans navette.
+      for(const sh of slots){
+        const team=d.rotations.filter(r=>r.shiftId===sh.id);
+        team.forEach((r,i)=>{
+          const idx=team.slice(0,i).filter(x=>x.role==='Conducteur').length;
+          if(r.personId===selfPersonId()){r.role='Référent';r.vehicleId='';}
+          else if(idx<3){r.role='Conducteur';r.vehicleId=vehicles[idx].id;}
+          else{r.role='Chargeur';r.vehicleId='';}
+        });
+      }
+      // L'équipe sortante a déjà pris son poste. L'entrant reste à confirmer.
+      const first=slots[0],at=new Date(period(first)[0]).toISOString();
+      d.terrain=d.rotations.filter(r=>r.shiftId===first.id).map(r=>({
+        id:'exercise-'+r.id,personId:r.personId,shiftId:first.id,role:r.role,vehicleId:r.vehicleId,
+        at,kind:'relief',action:'startDuty',presence:'Présent',acknowledged:true
+      }));
+    }
     RunnerPlanning.publish(d,{id:'demo-person-0'},{baseId:'',mode:'draft'},'demo-publication',new Date().toISOString());
-    state.testClock=period(slots[0])[0]+60000;state.planDay=days[0];state.terrainShift=slots[0].id;
+    state.testClock=referenceTraining()?period(slots[1])[0]-5*60000:period(slots[0])[0]+60000;state.planDay=days[0];state.terrainShift=slots[0].id;
   }
   function installDemoTransport(){
     var mutate=Transport.mutate,save=Transport.save;
@@ -2294,7 +2389,10 @@
     Transport.save=function(collection,row,version,base,op){return state.testMode?demoAction('save',{collection:collection,row:row}):save.call(Transport,collection,row,version,base,op);};
   }
   function demoAction(action,p){return Promise.resolve().then(function(){
-    if(!state.testMode||state.authRole!=='admin')throw Error('Mode test réservé à l’administrateur.');
+    if(!state.testMode||!demoBackup||(state.authRole!=='admin'&&!referenceTraining()))throw Error('Mode test indisponible.');
+    if(referenceTraining()&&!(action==='save'&&['terrain','messages'].includes(p?.collection))&&
+      !['incident','closeIncident','vehicleAvailability','ack','read','runnerEditDraft','runnerRequest','runnerResolve','runnerReview','runnerRemind','publish','formStart','formSubmit'].includes(action))
+      throw Error('Cette action est indisponible en mode test.');
     var d=state.data;p=p||{};var row;
     function put(k,value){value=Object.assign({},value,{id:value.id||'demo-'+Transport.requestId(),version:1});d[k]=(d[k]||[]).filter(function(x){return x.id!==value.id;}).concat([value]);return value;}
     if(action==='save'){
@@ -2339,7 +2437,7 @@
       }
     }}
     else throw Error('Cette opération reste désactivée en version test. Aucun envoi réel effectué.');
-    markClean();notice('Version test : modification locale uniquement.','info');return {row:row};
+    markClean();notice('Mode test · exercice enregistré sur cet écran.','info');return {row:row};
   });}
   function renderVehicleNeeds(c,d){
     var count=Math.max(0,Math.floor(Number(d.config.vehiclesPlanned)||0)),real=(d.vehicles||[]).filter(function(v){return !v.deleted;});
@@ -2434,7 +2532,7 @@
     } catch(error){notice(error.message,'error');return;}
     const summary='<details><summary>Destinataires ('+recipients.length+')</summary><ul>'+recipients.map(id=>'<li>'+esc(personLabel(id))+'</li>').join('')+'</ul></details>';
     const alerts=warnings.length?'<fieldset><legend>Alertes à examiner</legend><ul>'+warnings.map(i=>'<li>'+esc(i.text)+'</li>').join('')+'</ul><label class="runner-inline"><input type="checkbox" required name="acceptAlerts"><span>J’ai vérifié ces alertes et je les accepte.</span></label></fieldset>':'';
-    runnerDialog('Publier le planning '+stage,alerts+summary+'<p>Les bénévoles concernés recevront leur demande de validation.</p><label>Date limite de réponse<input name="deadline" type="datetime-local"></label><label>Relance automatique avant la limite<select name="hours"><option value="0">Désactivée</option><option value="24">24 heures avant</option><option value="48">48 heures avant</option></select></label><label>Motif de la modification<textarea name="reason" maxlength="1000"></textarea></label>',
+    runnerDialog('Publier le planning '+stage,alerts+summary+(state.testMode?'<p>Mode test. Aucune demande ne sera envoyée.</p>':'<p>Les bénévoles concernés recevront leur demande de validation.</p>')+'<label>Date limite de réponse<input name="deadline" type="datetime-local"></label><label>Relance automatique avant la limite<select name="hours"><option value="0">Désactivée</option><option value="24">24 heures avant</option><option value="48">48 heures avant</option></select></label><label>Motif de la modification<textarea name="reason" maxlength="1000"></textarea></label>',
       'Publier le planning '+stage,f=>onlineAction('publish',{mode,baseId:pub?.id||'',acceptedChecks:f.elements.acceptAlerts?.checked?warnings.map(i=>i.id):[],draftRevision:state.data.config.draftRevision||state.data.config.runnerDraft?.revision,deadline:f.deadline.value?new Date(f.deadline.value).toISOString():'',reminderHours:Number(f.hours.value),reason:f.reason.value}));
   }
   function renderPlanning(c,d){
@@ -2574,7 +2672,7 @@
     try{sessionStorage.removeItem(updateReturnKey);sessionStore().removeItem(resumeKey);}catch(_){}
     $('#noticeText').textContent='';
     $('#appNotice').classList.add('hidden');
-    state.testMode=false;demoBackup=null;state.adminVehicleView=false;
+    $('#refTraining')?.remove();state.testMode=false;demoBackup=null;state.adminVehicleView=false;
     try { if(!forced)Transport.logout().catch(function () {}); } catch (e) {}
     document.querySelectorAll('dialog[open]').forEach(x=>x.close());$('#modalRoot').replaceChildren();$('#pageContent').replaceChildren();$('#rememberMe').checked=false;state.reviewPage='';state.openingReview='';state.pending=0;reliefPending=[];markClean();
     state.user = null; state.data = null;state.version=0;state.authRole='';state.role=''; state.personId = "";
