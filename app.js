@@ -361,8 +361,9 @@
   function viewData(){
     var source=state.data||{},d=Object.assign({},source,{messages:(source.messages||[]).filter(function(m){return currentMessage(m,source);})});if(state.role==='benevole'||state.role==='referent'){
       const published=RunnerPlanning.latest(d),snap=published?.snapshot;
-      if(state.page==='form')d.shifts=d.config.formSlots||d.shifts;else d.shifts=snap?.shifts||[];
-      if(snap){d.assignments=snap.assignments||[];d.rotations=snap.rotations||[];}
+      const terrain=RunnerDuties.ordinary(snap||{});
+      d.shifts=state.page==='form'?(d.config.formSlots||d.shifts):terrain.shifts;
+      if(snap){d.assignments=terrain.assignments;d.rotations=terrain.rotations;}
     }
     if(state.authRole!=='admin'||state.role==='admin')return d;
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},id=selfPersonId();
@@ -1278,7 +1279,63 @@
   function personSchedule(d,id){
     const rows=shiftsFor(d,id);
     if(!rows.length)return '<p>'+(RunnerPlanning.latest(d)?'Aucun créneau attribué.':'Le planning est en cours de préparation.')+'</p>';
-    return rows.map(s=>'<div class="br-slot"><b>'+esc(friendlyDay(s.date))+'</b> · '+esc(s.start+'–'+s.end)+'<small>'+esc(s.posts.join(' / ')||s.name||'')+'</small></div>').join('');
+    return rows.map(s=>'<div class="br-slot"><b>'+esc(friendlyDay(s.date))+'</b> · '+esc(RunnerDuties.special(s.id)?dutyTime(s):s.start+'–'+s.end)+'<small>'+esc(s.posts.join(' / ')||s.name||'')+'</small></div>').join('');
+  }
+  function dutyTime(r){
+    if(!r.start||!r.end)return '';
+    return r.start+'–'+r.end+(r.start<'06:00'?' · début le lendemain matin':r.end<r.start?' · fin le lendemain':'');
+  }
+  function dutyPanel(host,d){
+    if(state.role!=='admin')return;
+    const cfg=d.config,list=(cfg.runnerDuties||[]).slice().sort((a,b)=>period(a)[0]-period(b)[0]);
+    const days=RunnerDuties.dates(d),refs=d.people.filter(RunnerDuties.eligible).sort((a,b)=>personLabel(a.id).localeCompare(personLabel(b.id),'fr'));
+    const panel=document.createElement('details');
+    panel.className='card br-duties';panel.open=!!state.dutiesOpen;
+    panel.ontoggle=()=>{if(panel.isConnected)state.dutiesOpen=panel.open;};
+    const invalid=r=>!days.includes(r.date)||!refs.some(x=>x.id===r.personId);
+    const line=r=>esc(personLabel(r.personId))+' · '+esc(friendlyDay(r.date))+' · '+esc(dutyTime(r));
+    panel.innerHTML='<summary>Permanences référents ('+list.length+')</summary>'+
+      '<p>Règle les horaires de chaque référent indépendamment des créneaux bénévoles. Les changements restent en brouillon jusqu’à la publication du planning.</p><div data-duty-status role="status"></div>'+
+      (days.length&&refs.length?'<button type="button" class="button secondary" data-duty-add>Ajouter une permanence</button>':'<p>Pour commencer, crée les journées du festival et active au moins un référent.</p>')+
+      list.map((r,i)=>'<div class="br-duty-line"><div><b>'+esc(personLabel(r.personId))+'</b><br>'+esc(friendlyDay(r.date))+'<br>'+esc(dutyTime(r))+(invalid(r)?'<p role="alert">Journée ou référent à corriger.</p>':'')+'</div><div class="toolbar"><button type="button" class="button secondary" data-duty-edit="'+i+'">Modifier</button><button type="button" class="button secondary" data-duty-remove="'+i+'">Supprimer</button></div></div>').join('');
+    host.prepend(panel);
+    const base=cfg.draftRevision;
+    function save(fields){
+      return onlineAction('runnerDuty',{base,...fields}).then(()=>{const status=$('[data-duty-status]');if(status)status.textContent='Brouillon enregistré. Publie le planning pour transmettre la modification.';});
+    }
+    function edit(r={}){
+      const choice=(items,value,label)=>'<option value="">Choisir…</option>'+options(items,value,label);
+      runnerDialog(r.id?'Modifier la permanence':'Ajouter une permanence',
+        '<label>Référent<select required name="personId">'+choice(refs,r.personId,x=>personLabel(x.id))+'</select></label>'+
+        '<label>Journée du festival<select required name="date">'+choice(days.map(id=>({id})),r.date,x=>friendlyDay(x.id))+'</select></label>'+
+        '<div class="br-duty-times"><label>Début<input type="time" required step="60" name="start" value="'+esc(r.start||'')+'"></label><label>Fin<input type="time" required step="60" name="end" value="'+esc(r.end||'')+'"></label></div>'+
+        '<p>Heure de Paris. Un début avant 6 h correspond au lendemain matin de la journée choisie.</p><p data-duty-preview aria-live="polite"></p><p data-duty-error role="alert"></p>',
+        'Enregistrer le brouillon',f=>save({...values(f),id:r.id||''}));
+      const form=$('#runnerDialogForm');
+      function values(f){return Object.fromEntries(new FormData(f).entries());}
+      function refresh(){
+        const x=values(form),preview=form.querySelector('[data-duty-preview]'),err=form.querySelector('[data-duty-error]');
+        preview.textContent='';err.textContent='';
+        $('#uxConfirm').disabled=!x.date||!x.start||!x.end||!x.personId;
+        if($('#uxConfirm').disabled)return;
+        try{
+          const delta=RunnerDuties.change(d,{...x,id:r.id},'preview');
+          const fmt=t=>new Intl.DateTimeFormat('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'Europe/Paris'}).format(new Date(t));
+          const [a,b]=period(x),length=Math.round((b-a)/60000);
+          preview.textContent=fmt(a)+' → '+fmt(b)+' · '+Math.floor(length/60)+' h '+String(length%60).padStart(2,'0');
+          const standard=d.assignments.some(a=>a.personId===x.personId&&d.shifts.some(s=>s.id===a.shiftId&&s.date===x.date));
+          if(standard)preview.textContent+=' Cette permanence remplace l’horaire de référent sur les créneaux bénévoles de cette journée.';
+          RunnerDuties.source({...d,config:{...cfg,...delta}});
+        }catch(e){err.textContent=e.message;$('#uxConfirm').disabled=true;}
+      }
+      form.oninput=form.onchange=refresh;refresh();
+    }
+    const add=panel.querySelector('[data-duty-add]');if(add)add.onclick=()=>edit();
+    panel.querySelectorAll('[data-duty-edit]').forEach(b=>b.onclick=()=>edit(list[b.dataset.dutyEdit]));
+    panel.querySelectorAll('[data-duty-remove]').forEach(b=>b.onclick=()=>{
+      const r=list[b.dataset.dutyRemove];
+      runnerDialog('Supprimer la permanence ?','<p>'+line(r)+'</p><p>Le planning déjà publié reste inchangé jusqu’à la prochaine publication.</p>','Supprimer du brouillon',()=>save({id:r.id,remove:true}));
+    });
   }
   function teamAt(s,d,live){
     const H=RunnerHandover,now=appNow(),me=selfPersonId(),snap=RunnerPlanning.snapshot(RunnerPlanning.latest(d)?.snapshot||{});
@@ -1297,12 +1354,12 @@
         }
       }
     }else{
-      members=RunnerPlanning.roster(snap,s.id).map(id=>{
+      members=[s,...RunnerDuties.related(snap,s)].flatMap(slot=>RunnerPlanning.roster(snap,slot.id).map(id=>{
         const person=snap.people.find(x=>x.id===id);
-        const item=shiftsFor(d,id).find(sh=>sh.id===s.id);
+        const item=shiftsFor(d,id).find(sh=>sh.id===slot.id);
         return {id,name:[person?.firstName,person?.lastName].filter(Boolean).join(' ')||personLabel(id),
-          post:item?.posts.join(' / ')||(person?.role==='referent'?'Référent':'Poste à préciser'),confirmed:true};
-      });
+          post:item?.posts.join(' / ')||(person?.role==='referent'?'Référent':'Poste à préciser'),caption:slot===s?'':dutyTime(slot),confirmed:true};
+      }));
     }
     const group=(title,rows)=>rows.length?'<h3>'+esc(title)+'</h3>'+rows.map(m=>'<div class="br-member'+(m.id===me?' br-me':'')+'"><b>'+esc(m.name)+(m.id===me?' · Moi':'')+'</b><small>'+esc([m.post,m.caption&&m.caption!==m.post?m.caption:''].filter(Boolean).join(' · '))+'</small></div>').join(''):'';
     const current=members.filter(m=>m.confirmed);
@@ -1311,7 +1368,7 @@
   }
   function shiftCard(s,d,live=false){
     const sub=live?'Équipe en place':(s.posts||shiftsFor(d,selfPersonId()).find(x=>x.id===s.id)?.posts||[]).join(' / ')||s.name;
-    return '<details class="br-shift" data-fold="shift" name="personal-shifts"><summary data-personal-shift="'+esc(s.id)+'"><span><b>'+esc(friendlyDay(s.date))+'</b><strong>'+esc(s.start+'–'+s.end)+'</strong><small>'+esc(sub||'')+'</small></span></summary><div class="br-team">'+teamAt(s,d,live)+'</div></details>';
+    return '<details class="br-shift" data-fold="shift" name="personal-shifts"><summary data-personal-shift="'+esc(s.id)+'"><span><b>'+esc(friendlyDay(s.date))+'</b><strong>'+esc(RunnerDuties.special(s.id)?dutyTime(s):s.start+'–'+s.end)+'</strong><small>'+esc(sub||'')+'</small></span></summary><div class="br-team">'+teamAt(s,d,live)+'</div></details>';
   }
   function wirePersonalShifts(){
     const items=Array.from(document.querySelectorAll('#pageContent .br-shift'));
@@ -1478,7 +1535,7 @@
     var ref=state.role==='referent', now=appNow(), ids=personalAssignments(d).map(function(a){return a.shiftId;});
     var shifts=activeRows(d,'shifts').filter(function(s){return ref||ids.includes(s.id);}).sort(function(a,b){return period(a)[0]-period(b)[0];});
     var current=shifts.find(function(s){var p=period(s);return p[0]<=now&&now<p[1];}), next=shifts.find(function(s){return period(s)[0]>now;}), chosen=current||(!ref&&next), body='';
-    if(current)body=ref?'<button class="br-countdown" data-terrain-shift="'+esc(current.id)+'"><span>Changement de shift <b>dans '+esc(durationText(period(current)[1]-now))+'</b></span><span aria-hidden="true">›</span></button>':'<p><strong>En poste jusqu’à '+esc(current.end)+'</strong></p>';
+    if(current)body=ref?'<button class="br-countdown" data-terrain-shift="'+esc(current.id)+'"><span>Relève <b>dans '+esc(durationText(period(current)[1]-now))+'</b></span><span aria-hidden="true">›</span></button>':'<p><strong>En poste jusqu’à '+esc(current.end)+'</strong></p>';
     else if(!ref&&next){
       var parisDay=function(t){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(t));};
       var day=parisDay(period(next)[0]), today=parisDay(now), tomorrow=parisDay(now+86400000);
@@ -1486,7 +1543,9 @@
     }else body='<p>'+(ref?'Aucun créneau en cours.':'Aucun créneau publié à venir.')+'</p>';
     if(chosen)body+=shiftCard(chosen,d,ref);
     var msgs=activeRows(d,'messages').slice(-3).reverse();
-    c.innerHTML=card(current||ref?'Créneau en cours':next?'Prochain créneau':'Mes créneaux',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false);
+    const duty=ref&&shiftsFor(d,selfPersonId()).find(s=>RunnerDuties.special(s.id)&&period(s)[1]>now);
+    const own=duty?card(period(duty)[0]<=now?'Ma permanence en cours':'Ma prochaine permanence',shiftCard(duty,d)):'';
+    c.innerHTML=own+card(ref?'Relève des bénévoles':current?'Créneau en cours':next?'Prochain créneau':'Mes créneaux',body)+card('Messages',msgs.map(function(m){return messageRow(m);}).join('')+'<button class="button secondary" data-page="messages">'+(ref?'Envoyer / gérer les messages':'Tous les messages')+'</button>')+concertPanel(d,false);
     wireManagement();wireNav();wirePersonalShifts(d);
   }
   /* Suivi unifié : seule REPONSES_FORMULAIRE décide si un bénévole a répondu.
@@ -1760,6 +1819,7 @@
   window.addEventListener('blur',function(){boardContact=null;});
   function reliefView(d){
     var pub=AdminUX.latest(d),snapshot=pub&&pub.snapshot||{},out=Object.assign({},d,{assignments:snapshot.assignments||d.assignments||[],rotations:snapshot.rotations||d.rotations||[],terrain:(d.terrain||[]).slice()});
+    if(snapshot.shifts)Object.assign(out,RunnerDuties.ordinary(snapshot));
     // Un signalement local arrête immédiatement la conduite. La reprise doit
     // attendre la confirmation du serveur, même pendant une coupure réseau.
     if(!state.testMode)out.vehicles=(d.vehicles||[]).map(v=>{
@@ -2391,7 +2451,10 @@
         at,kind:'relief',action:'startDuty',presence:'Présent',acknowledged:true
       }));
     }
-    RunnerPlanning.publish(d,{id:'demo-person-0'},{baseId:'',mode:'draft'},'demo-publication',new Date().toISOString());
+    if(referenceTraining()){
+      d.config.runnerDuties=days.map((date,i)=>({id:'ref58-exercice-'+i,date,personId:selfPersonId(),start:i?'17:45':'13:30',end:i?'23:30':'18:30'}));
+    }
+    RunnerPlanning.publish(d,{id:'demo-person-0'},{baseId:'',mode:'draft'},'demo-publication',new Date().toISOString(),RunnerDuties.source(d));
     state.testClock=referenceTraining()?period(slots[1])[0]-5*60000:period(slots[0])[0]+60000;state.planDay=days[0];state.terrainShift=slots[0].id;
   }
   function installDemoTransport(){
@@ -2426,7 +2489,11 @@
     else if(action==='planningChecks'){return {checks:[{id:'demo-not-production',level:'info',message:'Version test : les contrôles métier de production ne sont pas exécutés.'}]};}
     else if(action==='validate'){d.config.validated=true;}
     else if(action==='reopen'){d.config.validated=false;}
-    else if(action==='publish'){row=RunnerPlanning.publish(d,{id:selfPersonId()},p,'demo-'+Transport.requestId(),new Date(appNow()).toISOString());}
+    else if(action==='runnerDuty'){
+      if(state.role!=='admin')throw Error('Accès réservé à l’administration.');
+      Object.assign(d.config,RunnerDuties.change(d,p,Transport.requestId()),{validated:false,phase:'En cours de correction'});
+    }
+    else if(action==='publish'){row=RunnerPlanning.publish(d,{id:selfPersonId()},p,'demo-'+Transport.requestId(),new Date(appNow()).toISOString(),RunnerDuties.source(d));d.config.validated=true;}
     else if(action==='runnerRequest'){RunnerPlanning.request(d,{id:selfPersonId()},p,'demande-'+Transport.requestId(),new Date(appNow()).toISOString());}
     else if(action==='runnerResolve'&&p.requestId){RunnerPlanning.resolveRequest(d,{id:selfPersonId()},p,new Date(appNow()).toISOString());}
     else if(action==='runnerReview'){RunnerPlanning.respond(d,{id:selfPersonId()},p,new Date(appNow()).toISOString());}
@@ -2541,7 +2608,7 @@
     const candidate={...state.data,assignments:work.assignments,rotations:work.rotations,publications:pub?[pub]:[]};
     let recipients=[];
     try{
-      const draft=RunnerPlanning.publish({...candidate,config:{...candidate.config}},{id:selfPersonId()},{mode,baseId:pub?.id||''},'apercu',new Date(appNow()).toISOString());
+      const draft=RunnerPlanning.publish({...candidate,config:{...candidate.config}},{id:selfPersonId()},{mode,baseId:pub?.id||''},'apercu',new Date(appNow()).toISOString(),RunnerDuties.source(candidate));
       recipients=draft.affectedIds;
     } catch(error){notice(error.message,'error');return;}
     const summary='<details><summary>Destinataires ('+recipients.length+')</summary><ul>'+recipients.map(id=>'<li>'+esc(personLabel(id))+'</li>').join('')+'</ul></details>';
@@ -2550,7 +2617,7 @@
       'Publier le planning '+stage,f=>onlineAction('publish',{mode,baseId:pub?.id||'',acceptedChecks:f.elements.acceptAlerts?.checked?warnings.map(i=>i.id):[],draftRevision:state.data.config.draftRevision||state.data.config.runnerDraft?.revision,deadline:f.deadline.value?new Date(f.deadline.value).toISOString():'',reminderHours:Number(f.hours.value),reason:f.reason.value}));
   }
   function renderPlanning(c,d){
-    if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
+    if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);dutyPanel(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
     RunnerPlanningUI.mount(c,d,{esc,period,notice,testMode:state.testMode,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'all',filter:state.reviewFilter,
       setFilter:f=>state.reviewFilter=f,setPage:p=>{state.reviewPage=p;saveScreen();},day:friendlyDay,dialog:runnerDialog,
       openOnce:(id,fn)=>{if(state.openingReview===id)return;state.openingReview=id;fn().catch(e=>notice(e.message,'error')).finally(()=>{state.openingReview='';});},
@@ -2559,6 +2626,7 @@
         const work=state.role==='admin',stage=!pub?'En préparation':d.config.validated?d.config.phase||'Planning publié':'En cours de correction';
         box.innerHTML='<h3>Gestion du planning</h3><p>'+esc(stage)+'</p>'+(work?'<button class="button secondary" data-work>Ouvrir le planning de travail</button>':'')+'<button class="button secondary" data-draft>Modifier une affectation en brouillon</button>'+
           ((!pub||pub.mode==='draft')?'<button class="button secondary" data-publish="draft">Publier le planning provisoire</button>':'')+'<button class="button primary" data-publish="final">Publier le planning définitif</button>';host.append(box);
+        if(work)dutyPanel(host,d);
         if(work)box.querySelector('[data-work]').onclick=()=>{state.reviewPage='work';render();};
         box.querySelector('[data-draft]').onclick=()=>editDraft(d);
         box.querySelectorAll('[data-publish]').forEach(b=>b.onclick=()=>publicationReview(b.dataset.publish));
@@ -2566,27 +2634,30 @@
   }
   function editDraft(d){
     const choose=(state.testMode||state.role==='admin')?state.data:d.config.runnerDraft||{}, assignments=choose.assignments||[],rotations=choose.rotations||[];
-    const rows=rotations.concat(assignments.filter(a=>!rotations.some(r=>r.personId===a.personId&&r.shiftId===a.shiftId)));
+    const rows=rotations.concat(assignments.filter(a=>!rotations.some(r=>r.personId===a.personId&&r.shiftId===a.shiftId))).filter(a=>!d.people.some(p=>p.id===a.personId&&p.role==='referent'));
     if(!rows.length){notice('Prépare les premières affectations dans le planning de travail.','info');return;}
-    runnerDialog('Modifier une affectation en brouillon','<label>Affectation<select name="row" required>'+options(rows,'',x=>[x.shiftId,personLabel(x.personId),x.role,x.start,x.end].filter(Boolean).join(' · '))+'</select></label><label>Bénévole<select name="person" required>'+options(activeRows(d,'people'),'',x=>personLabel(x.id))+'</select></label><label>Poste<select name="role"><option>Conducteur</option><option>Chargeur</option><option>Référent</option><option>À affecter</option></select></label><label>Véhicule<select name="vehicle"><option value="">Sans véhicule</option>'+options(activeRows(d,'vehicles'),'',v=>v.letter||v.plate||v.id)+'</select></label>','Enregistrer le brouillon',f=>onlineAction('runnerEditDraft',{id:f.row.value,personId:f.person.value,role:f.elements.role.value,vehicleId:f.vehicle.value,base:choose.revision||d.config.draftRevision}));
+    runnerDialog('Modifier une affectation en brouillon','<label>Affectation<select name="row" required>'+options(rows,'',x=>[x.shiftId,personLabel(x.personId),x.role,x.start,x.end].filter(Boolean).join(' · '))+'</select></label><label>Bénévole<select name="person" required>'+options(activeRows(d,'people').filter(p=>p.role!=='referent'),'',x=>personLabel(x.id))+'</select></label><label>Poste<select name="role"><option>Conducteur</option><option>Chargeur</option><option>À affecter</option></select></label><label>Véhicule<select name="vehicle"><option value="">Sans véhicule</option>'+options(activeRows(d,'vehicles'),'',v=>v.letter||v.plate||v.id)+'</select></label>','Enregistrer le brouillon',f=>onlineAction('runnerEditDraft',{id:f.row.value,personId:f.person.value,role:f.elements.role.value,vehicleId:f.vehicle.value,base:choose.revision||d.config.draftRevision}));
     const f=$('#runnerDialogForm');f.row.onchange=()=>{const x=rows.find(x=>x.id===f.row.value);f.person.value=x.personId;f.elements.role.value=x.role||'À affecter';f.vehicle.value=x.vehicleId||'';};f.row.onchange();
 
   }
+  function draftSignature(d){
+    try{return AdminUX.signature(RunnerDuties.source(d));}catch(e){return '';}
+  }
   function renderWorkingPlanning(c,d){
     if(['benevole','referent'].includes(state.role)&&!AdminUX.latest(d)){c.innerHTML='<p>Le planning n’est pas encore publié.</p>';return;}
-    var admin=state.role==='admin',cfg=d.config||{},pub=AdminUX.latest(d),valid=!!cfg.validated,same=!!(pub&&AdminUX.signature(pub.snapshot||{})===AdminUX.signature(d));
+    var admin=state.role==='admin',cfg=d.config||{},pub=AdminUX.latest(d),valid=!!cfg.validated,same=!!(pub&&AdminUX.signature(pub.snapshot||{})===draftSignature(d));
     var checks=checksCurrent()?state.planningChecks:null,accepted=cfg.checksAccepted||[],blocking=checks&&checks.some(function(x){return x.level==='red'||x.level==='orange'&&!accepted.some(function(a){return a.id===x.id;});});
     var intro='';
     if(admin){
       var action=!activeRows(d,'assignments').length?uxButton('Construire une simulation','simulations'):!valid&&!activeRows(d,'rotations').length?'<button class="button primary" data-plan="rotations">Répartir les postes Conducteur / Chargeur</button>':valid?(pub&&same?'<button class="button primary" data-plan="reopen">Préparer une correction</button>':'<button class="button primary" data-plan="publish">Vérifier puis publier</button>'):checks&&!blocking?'<button class="button primary" data-plan="validate">Valider le planning</button>':'<button class="button primary" data-plan="checks">Contrôler le planning</button>';
       intro=card('Prochaine action','<p class="badge">'+(valid?(pub&&same?'Planning publié et validé':'Planning validé · publication à vérifier'):'Planning de travail · non validé')+'</p><p>Simulation → postes → contrôle → validation → publication</p>'+action+'<details><summary>Autres actions</summary><div class="toolbar">'+uxButton('Revenir à la simulation','simulations')+(valid?'<button class="button secondary" data-plan="reopen">Rouvrir les modifications</button>':'<button class="button secondary" data-plan="rotations">Recalculer les postes</button><button class="button secondary" data-plan="checks">Relancer les contrôles</button>')+'</div></details>');
       if(checks)intro+=card('Résultats des contrôles',checks.map(function(x,i){return describeCheck(x,i)+(x.level==='orange'&&x.id&&!accepted.some(function(a){return a.id===x.id;})?'<button class="button secondary" data-accept-check="'+esc(x.id)+'">Accepter cette alerte</button>':'');}).join('')||'<p>Aucune anomalie détectée. Tu peux valider le planning.</p>');
-      if(!valid)intro+='<details class="card" id="assignmentEditor"><summary>Ajouter ou modifier une affectation</summary><form id="assignmentForm" class="form-grid"><input type="hidden" name="id"><label>Bénévole<select name="personId">'+options(AdminUX.people(d),'',function(p){return personLabel(p.id);})+'</select></label><label>Créneau<select name="shiftId">'+options(activeRows(d,'shifts'),'',function(s){return friendlyDay(s.date)+' · '+s.id+' · '+s.start+'–'+s.end;})+'</select></label><button class="button primary">Enregistrer l’affectation</button></form></details>';
+      if(!valid)intro+='<details class="card" id="assignmentEditor"><summary>Ajouter ou modifier une affectation</summary><form id="assignmentForm" class="form-grid"><input type="hidden" name="id"><label>Bénévole<select name="personId">'+options(AdminUX.people(d).filter(p=>p.role!=='referent'),'',function(p){return personLabel(p.id);})+'</select></label><label>Créneau<select name="shiftId">'+options(activeRows(d,'shifts'),'',function(s){return friendlyDay(s.date)+' · '+s.id+' · '+s.start+'–'+s.end;})+'</select></label><button class="button primary">Enregistrer l’affectation</button></form></details>';
     }
     var shifts=activeRows(d,'shifts').slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date))||(['benevole','referent'].includes(state.role)?period(a)[0]-period(b)[0]:simShiftOrder(a)-simShiftOrder(b));}),rows=activeRows(d,'assignments'),days=Array.from(new Set(shifts.map(function(s){return s.date;}))).sort();
     var dayPick=state.planDay&&days.includes(state.planDay)?state.planDay:(days.find(function(x){return x>=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris'}).format(new Date(appNow()));})||days[days.length-1]);
     state.planDay=dayPick;
-    var board=days.map(function(date){var columns=shifts.filter(function(s){return s.date===date;});return '<details class="card plan-day'+(date!==dayPick?' mobile-day-hidden':'')+'" open><summary>'+esc(friendlyDay(date))+'</summary><div class="planning-columns">'+columns.map(function(s){var members=rows.filter(function(a){return a.shiftId===s.id;});return '<section class="planning-column"><header><h3>'+esc(['benevole','referent'].includes(state.role)?(s.name||s.id):s.id)+'</h3><p>'+esc(s.start+'–'+s.end)+'</p><span class="badge">'+members.length+(s.target?' / '+s.target:'')+' personnes</span></header>'+members.map(function(a){return '<article class="assignment-card"><b>'+esc(personLabel(a.personId))+'</b>'+activeRows(d,'rotations').filter(function(r){return r.personId===a.personId&&r.shiftId===s.id;}).map(function(r){return '<small>'+esc(r.start+'–'+r.end+' · '+r.role)+'</small>';}).join('')+(admin&&!valid?'<div class="toolbar"><button class="button secondary" data-assignment-edit="'+esc(a.id)+'">Modifier</button><button class="button danger" data-assignment-remove="'+esc(a.id)+'">Retirer</button></div>':'')+'</article>';}).join('')+(members.length?'':'<p class="muted">Aucune affectation</p>')+'</section>';}).join('')+'</div></details>';}).join('');
+    var board=days.map(function(date){var columns=shifts.filter(function(s){return s.date===date;});return '<details class="card plan-day'+(date!==dayPick?' mobile-day-hidden':'')+'" open><summary>'+esc(friendlyDay(date))+'</summary><div class="planning-columns">'+columns.map(function(s){var members=rows.filter(function(a){return a.shiftId===s.id;});return '<section class="planning-column"><header><h3>'+esc(['benevole','referent'].includes(state.role)?(s.name||s.id):s.id)+'</h3><p>'+esc(RunnerDuties.special(s.id)?dutyTime(s):s.start+'–'+s.end)+'</p><span class="badge">'+members.length+(s.target?' / '+s.target:'')+' personnes</span></header>'+members.map(function(a){return '<article class="assignment-card"><b>'+esc(personLabel(a.personId))+'</b>'+activeRows(d,'rotations').filter(function(r){return r.personId===a.personId&&r.shiftId===s.id;}).map(function(r){return '<small>'+esc(r.start+'–'+r.end+' · '+r.role)+'</small>';}).join('')+(admin&&!valid?'<div class="toolbar"><button class="button secondary" data-assignment-edit="'+esc(a.id)+'">Modifier</button><button class="button danger" data-assignment-remove="'+esc(a.id)+'">Retirer</button></div>':'')+'</article>';}).join('')+(members.length?'':'<p class="muted">Aucune affectation</p>')+'</section>';}).join('')+'</div></details>';}).join('');
     var status='';if(admin&&pub){var audience=pub.affectedIds||(pub.snapshot&&pub.snapshot.people||AdminUX.people(d)).map(function(p){return p.id;}),read=audience.filter(function(id){return !!pub.reviews?.[id]?.openedAt||(d.reads||[]).some(function(r){return r.messageId==='publication-'+pub.id&&r.personId===id;});}),reports=(d.deliveries||[]).filter(function(r){return r.publicationId===pub.id||r.reviewPublication===pub.id&&r.kind==='publication';});status=card('Suivi de la version '+pub.number,'<p>'+read.length+' / '+audience.length+' prises de connaissance · '+reports.filter(function(r){return r.status==='Envoyé';}).length+' emails envoyés</p><p class="muted">Une prise de connaissance n’est pas une acceptation du planning.</p><details><summary>Voir le détail par personne</summary>'+audience.map(function(id){var r=reports.find(function(r){return r.personId===id;});return listRow(personLabel(id),(r?r.status:'Envoi non renseigné')+' · '+(read.includes(id)?'A pris connaissance':'Lecture en attente'),'');}).join('')+'</details>');}
     c.innerHTML=(admin?organiseSteps('planning'):'')+intro+(pub&&pub.mode==='draft'?'<p class="notice">Planning provisoire</p>':'')+(days.length?'<div class="planning-tools"><button class="quiet-button" id="printPlanning">Imprimer le planning</button></div><nav class="day-carousel" aria-label="Journées du planning">'+days.map(function(date){return '<button type="button" data-plan-day="'+esc(date)+'" aria-pressed="'+(date===dayPick)+'" class="day-chip'+(date===dayPick?' active':'')+'">'+esc(friendlyDay(date))+'</button>';}).join('')+'</nav>':days.length?'<label class="mobile-day-picker">Journée<select id="planningDay">'+days.map(function(date){return '<option value="'+esc(date)+'"'+(date===dayPick?' selected':'')+'>'+esc(friendlyDay(date))+'</option>';}).join('')+'</select></label>':'')+(board||empty('Aucun créneau','Prépare les créneaux avant de construire le planning.'))+status;
     var print=$('#printPlanning');if(print)print.onclick=function(){window.print();};
