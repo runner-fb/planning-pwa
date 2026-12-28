@@ -130,7 +130,34 @@ const RunnerAlerts=(()=>{
       };
     }catch(error){if(valid())help(error.message||'Notifications indisponibles.',true)}
   }
+  // La première ouverture se fait après identification, afin de proposer
+  // uniquement les catégories correspondant au compte connecté.
+  const offered=new Set();
+  function welcome(userId){
+    if(!userId||!context||button.hidden||dialog.open||!context.expires)return;
+    const key='runner-alerts-intro-v1:'+userId;
+    if(offered.has(key)||subscribed()===context.expires)return;
+    try{if(localStorage.getItem(key)==='seen')return}catch(_){}
+    if(document.querySelector('dialog[open],#modalRoot [role=dialog]'))return;
+    const owner=context;
+    const categories=owner.role==='admin'?'les messages importants et les contrôles de véhicules bloqués':
+      'ton planning, les messages importants et les rappels de shift'+(owner.role==='referent'?' ainsi que les contrôles de véhicules bloqués':'');
+    const onIOS=iOS()&&!navigator.standalone&&!matchMedia('(display-mode: standalone)').matches;
+    const explain=onIOS?'Sur iPhone ou iPad, ajoute d’abord Runner à ton écran d’accueil avec Safari. Ouvre ensuite l’icône et touche la cloche.':
+      'Tu peux changer tes choix à tout moment avec la cloche près de ton nom.';
+    message('');
+    body.innerHTML=`<div class="ra-intro"><b>Recevoir les alertes sur cet appareil ?</b>
+      <p>Choisis les notifications pour ${categories}.</p><p>${explain}</p></div>
+      <button type="button" class="ra-choose">${onIOS?'Voir les instructions':'Choisir mes alertes'}</button>
+      <button type="button" class="ra-later">Plus tard</button>`;
+    body.onclick=null;body.onchange=null;
+    body.querySelector('.ra-later').onclick=()=>dialog.close();
+    body.querySelector('.ra-choose').onclick=()=>{if(context?.expires===owner.expires)open()};
+    dialog.showModal();
+    offered.add(key);
+    try{localStorage.setItem(key,'seen')}catch(_){}
+  }
   button.onclick=()=>open();
-  return {show,open,end};
+  return {show,open,end,welcome};
 })();
 

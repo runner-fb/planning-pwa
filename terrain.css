@@ -325,3 +325,15 @@ body:has(#runnerReception[open]){overflow:hidden}
  body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand b{font-size:clamp(11px,3.38vw,14px)}
  body.runner-header .topbar #userLabel{overflow-wrap:anywhere;white-space:normal;font-size:12px}
 }
+
+/* Espace d'entraînement des référents */
+#refTraining{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:7px 14px;background:#ffe4a8;color:#4a2d0b;border-bottom:1px solid #bd7d1b;font-size:14px}
+#refTraining div{display:flex;gap:8px;align-items:center}
+#refTraining button,.nav-drawer-v2 .ref-train,.desktop-nav .ref-train{color:#51310d;background:#fff5da;border:1px solid #ba822d;border-radius:10px;font-size:14px;font-weight:720;min-height:42px;padding:7px 12px;cursor:pointer}
+#refTraining #quitTraining{background:#452d0e;color:#fff}
+#refTraining b{font-weight:800}
+@media(max-width:550px){#refTraining{justify-content:center;text-align:center}#refTraining div{flex:1 1 100%;justify-content:center}#refTraining button{flex:1;padding:6px 3px}}
+#runnerAlerts .ra-later{background:#fff;color:#194638;border:1px solid #92afa4}
+#runnerAlerts .ra-intro{margin:0 0 12px}
+#runnerAlerts .ra-intro b{display:block;font-size:1.04rem;line-height:1.3}
+
