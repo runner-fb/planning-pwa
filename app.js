@@ -79,7 +79,7 @@
     vehicles:[{title:"Logistique",items:[["Accueil","home"],["Véhicules","vehicles"]]}]
   };
   for(const role of ['referent','benevole']) NAV_GROUPS[role].push(
-    {title:'Mon organisation',items:[['Mes créneaux','myshifts'],['Planning','planning'],['Disponibilités','form']]},
+    {title:'Mon organisation',items:[['Mes créneaux','myshifts'],['Planning','planning'],...(role==='benevole'?[['Disponibilités','form']]:[])]},
     {title:'Vie du festival',items:[['Contacts','contacts'],['Messages','messages'],['Concerts','concerts']]},
     {title:'Sur cet appareil',items:[['Synchronisation','syncstatus']]});
   var NAV = Object.keys(NAV_GROUPS).reduce(function(out,role){
@@ -496,8 +496,14 @@
     });
   }
 
+  // Les référents consultent leurs affectations. Seuls les bénévoles saisissent leurs disponibilités.
+  function formAccess(page){
+    if(page==='forms')return state.role==='admin';
+    if(page!=='form')return true;
+    return state.role==='benevole'||(state.role==='admin'&&!!state.editFormPerson);
+  }
   function go(key) {
-    if(!canLeave())return;
+    if(!formAccess(key)||!canLeave())return;
     closeNavDrawer();
     $('#modalRoot').replaceChildren();
     if ((state.role !== "admin" && ["setup", "creneaux"].indexOf(key) >= 0) || (state.role === "benevole" && ["team", "terrain"].indexOf(key) >= 0)) { notice("Accès réservé à l’organisation.", "error"); return; }
@@ -505,7 +511,7 @@
     if(key!=='vehicles'||state.page!=='terrain')state.fleetFromShift='';
     if(key!==state.page)state.expandedShift='';
     if(key!=='planning'){state.reviewPage='all';state.reviewFilter='';}
-    if(needsForm()&&key!=='home')key='form';
+    if(formPending()&&key!=='home')key='form';
     state.page = key;
 
     state.open = "";
@@ -539,7 +545,8 @@
   var viewMemory={}, renderedView='';
   function render() {
     if(!state.user||!state.data)return;
-    if(needsForm()&&!['form','home'].includes(state.page)){state.page='form';nav();setTitle();}
+    if(!formAccess(state.page)){state.page=state.role==='admin'?'dashboard':'home';nav();setTitle();}
+    if(formPending()&&!['form','home'].includes(state.page)){state.page='form';nav();setTitle();}
     var key=[state.testMode?'test':'real',state.role,state.adminVehicleView?'fleet':'',state.page,state.page==='planning'?state.reviewPage:'',state.personId||'',state.vehicleId||'',state.shiftMode,state.shiftId,state.concertMode,state.concertId,state.editFormPerson||''].join(':');
     if(renderedView){viewMemory[renderedView]={y:window.scrollY,waiting:Array.from(document.querySelectorAll('.rv-suspended')).map(el=>el.dataset.person).join(','),open:Array.from(document.querySelectorAll('#pageContent details:not([data-fold])')).map(function(el){return el.open;})};}
     var memory=viewMemory[key];
@@ -1536,6 +1543,9 @@
     return match?Number(match[1]):999;
   }
   function simChoiceInfo(d, personId, sh, sim) {
+    if((d.people||[]).some(p=>p.id===personId&&p.role==='referent')){
+      return {color:'neutral',style:{bg:'#eef5fa',border:'#638198',fg:'#243c50'},lines:['Référent · horaire attribué'],reasons:[]};
+    }
     var forms=(sim&&sim.snapshot&&Array.isArray(sim.snapshot.forms))?sim.snapshot.forms:(d.forms||[]);
     var f=forms.filter(function(x){return x.personId===personId&&!x.deleted;})[0];
     var issues=[], color='red', info=[], concerts=[];
@@ -1990,7 +2000,7 @@
   }
   function renderVolunteerForm(c,d) {
     var p=(d.people||[]).find(function(p){return p.id===(state.role==='admin'&&state.editFormPerson||selfPersonId());});
-    if(!p){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
+    if(!p||p.role==='referent'&&state.role==='admin'){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
     var old=(d.forms||[]).find(f=>currentForm(f,d,p.id))||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
     const sent=submittedForm(d,p.id);
     if(state.role!=='admin' && (sent || (state.authRole!=='admin'&&d.config.formReceived) || d.responseStats?.receivedIds?.includes(p.id))){
@@ -2005,11 +2015,11 @@
     box.querySelector('.runner-partners').insertAdjacentHTML('beforebegin','<p>Tu peux choisir jusqu’à deux bénévoles.</p>');
     box.addEventListener('change',limitPartners);limitPartners();
     $('#volunteerForm [data-final-note]').before(box);box.querySelector('[data-partner-search]').oninput=e=>{const q=e.target.value.toLocaleLowerCase('fr');box.querySelectorAll('.check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(q);});};
-    if(['benevole','referent'].includes(state.role)&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
+    if(state.role==='benevole'&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
       const token=String(d.config.year)+'/'+p.id;
       if(state.formStarted!==token){state.startingForm=true;Transport.mutate('formStart',{personId:p.id}).then(()=>{state.formStarted=token;}).catch(()=>{}).finally(()=>{state.startingForm=false;});}
     }
-    if(['benevole','referent'].includes(state.role)&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
+    if(state.role==='benevole'&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
   }
   function wireManagement() {
     function clicks(selector, fn) {Array.prototype.forEach.call(document.querySelectorAll(selector),function(b){b.onclick=function(){return fn(b);};});}
@@ -2070,7 +2080,7 @@
     var ts=$('#terrainShift');if(ts)ts.onchange=function(){state.terrainShift=ts.value;render();};
     var incident=$('#incidentForm');if(incident)incident.onsubmit=function(e){e.preventDefault();submitTask(incident.querySelector('button'),function(){return terrainAction('incident',{vehicleId:field(incident,'vehicleId'),type:field(incident,'type'),description:field(incident,'description')});});};
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
-    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(['benevole','referent'].includes(state.role)){
+    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();if(!formAccess('form'))return;var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
         const saved=result?.row;
         if(saved && currentForm(saved,state.data,formPerson)){
           state.data.forms=(state.data.forms||[]).filter(f=>!currentForm(f,state.data,formPerson)).concat(saved);
@@ -2152,7 +2162,7 @@
     if(location.hash==='#messages')state.page='messages';
     if(location.hash==='#validation'){state.page='planning';state.reviewPage='review';}
     if(location.hash==='#demandes'){state.page='planning';state.reviewPage='requests';}
-    if(needsForm())state.page='form';
+    if(formPending())state.page='form';
     hideBoot();
     var l = $("#loginScreen"); if (l) l.classList.add("hidden");
     var s = $("#appShell"); if (s) s.classList.remove("hidden");
@@ -2340,6 +2350,7 @@
     if(referenceTraining()){
       const year=Number(source.config.year)||2027;
       d.user.role=d.people[0].role='referent';
+      d.config.formOpen=false;
       d.shifts=['07-01','07-02'].flatMap((date,index)=>[
         ['14:00','18:00'],['18:00','23:00'],['23:00','03:00']
       ].map(([start,end],n)=>{
@@ -2385,13 +2396,17 @@
   }
   function installDemoTransport(){
     var mutate=Transport.mutate,save=Transport.save;
-    Transport.mutate=function(action,data,op){return state.testMode?demoAction(action,data):mutate.call(Transport,action,data,op);};
+    Transport.mutate=function(action,data,op){
+      if((state.role==='referent'||state.authRole==='referent')&&['formStart','formSubmit','adminFormSubmit'].includes(action))
+        return Promise.reject(Error('Les disponibilités sont réservées aux bénévoles.'));
+      return state.testMode?demoAction(action,data):mutate.call(Transport,action,data,op);
+    };
     Transport.save=function(collection,row,version,base,op){return state.testMode?demoAction('save',{collection:collection,row:row}):save.call(Transport,collection,row,version,base,op);};
   }
   function demoAction(action,p){return Promise.resolve().then(function(){
     if(!state.testMode||!demoBackup||(state.authRole!=='admin'&&!referenceTraining()))throw Error('Mode test indisponible.');
     if(referenceTraining()&&!(action==='save'&&['terrain','messages'].includes(p?.collection))&&
-      !['incident','closeIncident','vehicleAvailability','ack','read','runnerEditDraft','runnerRequest','runnerResolve','runnerReview','runnerRemind','publish','formStart','formSubmit'].includes(action))
+      !['incident','closeIncident','vehicleAvailability','ack','read','runnerEditDraft','runnerRequest','runnerResolve','runnerReview','runnerRemind','publish'].includes(action))
       throw Error('Cette action est indisponible en mode test.');
     var d=state.data;p=p||{};var row;
     function put(k,value){value=Object.assign({},value,{id:value.id||'demo-'+Transport.requestId(),version:1});d[k]=(d[k]||[]).filter(function(x){return x.id!==value.id;}).concat([value]);return value;}
@@ -2481,14 +2496,13 @@
   }
   function addFormPreviews(c,d){
     var box=document.createElement('article');box.className='card';
-    var ps=AdminUX.people(d);box.innerHTML='<h2>1. Vérifier les questions et le mail</h2><label for="previewPerson">Voir l’exemple pour</label><select id="previewPerson">'+options(ps,'',function(p){return [p.firstName,p.lastName].join(' ');})+'</select><details><summary>Questions du formulaire</summary><div id="questionsPreview"></div></details><details><summary>Mail d’accompagnement</summary><p><b>Objet : Beauregard — formulaire ouvert</b></p><pre class="mail-preview" id="formMailPreview"></pre><p class="muted">Le message définitif utilise les paramètres de l’édition.</p><p>Chaque bénévole peut obtenir son code depuis la page de connexion.</p></details>';
+    var ps=AdminUX.people(d).filter(p=>p.role!=='referent');box.innerHTML='<h2>1. Vérifier les questions et le mail</h2><label for="previewPerson">Voir l’exemple pour</label><select id="previewPerson">'+options(ps,'',function(p){return [p.firstName,p.lastName].join(' ');})+'</select><details><summary>Questions du formulaire</summary><div id="questionsPreview"></div></details><details><summary>Mail d’accompagnement</summary><p><b>Objet : Beauregard — formulaire ouvert</b></p><pre class="mail-preview" id="formMailPreview"></pre><p class="muted">Le message définitif utilise les paramètres de l’édition.</p><p>Chaque bénévole peut obtenir son code depuis la page de connexion.</p></details>';
     c.prepend(box);function update(){var p=ps.find(function(p){return p.id===$('#previewPerson').value;})||{firstName:'{Prénom}'};$('#questionsPreview').innerHTML=questionsPreview(d,p);$('#formMailPreview').textContent=AdminUX.formMail(d.config||{},p);}$('#previewPerson').onchange=update;update();
   }
   function currentForm(f,d,id){return !f.deleted && f.personId===id && (!f.edition||String(f.edition)===String(d.config.year));}
-  function needsForm(){return state.role==='benevole'&&formPending();}
   function formPending(){
     const d=state.data;
-    if(!['benevole','referent'].includes(state.role)||!d?.config?.formOpen||!(d.config.formSlots||d.shifts)?.some(s=>!s.deleted&&s.active!==false&&!s.brunch))return false;
+    if(state.role!=='benevole'||!d?.config?.formOpen||!(d.config.formSlots||d.shifts)?.some(s=>!s.deleted&&s.active!==false&&!s.brunch))return false;
     const id=selfPersonId();
     if((state.authRole!=='admin'&&d.config.formReceived) || submittedForm(d,id) || d.responseStats?.receivedIds?.includes(id))return false;
     const close=Date.parse(d.config.closeAt);

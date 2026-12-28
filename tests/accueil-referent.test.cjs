@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {JSDOM}=require('jsdom'),{IDBFactory}=require('fake-indexeddb');
 const read=f=>fs.readFileSync(path.resolve(__dirname,'..',f),'utf8');
 const settle=()=>new Promise(r=>setTimeout(r,45));
-async function start(role){
+async function start(role,open=false){
  const dom=new JSDOM(read('index.html').replace(/<script[\s\S]*?<\/script>/g,''),{url:'https://demo.invalid/',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,q=s=>w.document.querySelector(s),calls=[];
  w.scrollTo=w.HTMLElement.prototype.scrollIntoView=()=>{};
@@ -14,14 +14,20 @@ async function start(role){
  w.indexedDB=new IDBFactory();w.eval(read('tests/admin-ux-fixture.js'));
  Object.defineProperty(w.navigator,'onLine',{get:()=>false});
  const d=w.fixtureData;d.user={id:role==='referent'?'p3':'p1',role,name:'Compte fictif'};
- d.config.formOpen=false;d.publications=[];d.shifts=[];d.assignments=[];d.rotations=[];
+ d.config.formOpen=open;d.publications=[];d.assignments=[];d.rotations=[];
+ if(open){
+  d.config.closeAt=new Date(Date.now()+86400000).toISOString();
+  d.forms=[];d.responseStats={receivedIds:[],received:0};
+  d.messages=[{id:'opening-test',openingKind:'form',title:'Le formulaire est ouvert',priority:'Important'}];
+ }else d.shifts=[];
  const expires=new Date(Date.now()+3600000).toISOString();
  w.localStorage.setItem('runner_session_v3',JSON.stringify({token:'test',expires}));
  w.localStorage.setItem('planning_v2_bundle',JSON.stringify({version:1,uiVersion:4,role,data:d}));
  w.Transport.session=()=>({expires});w.Transport.mutate=w.Transport.call=w.Transport.read=w.Transport.sync=async a=>{calls.push(a);return {}};
  for(const f of ['queue','screens-team','screens-shifts','admin-ux','terrain-state','handover','shift-people','screens-handover','runner-planning','runner-operational','runner-planning-ui'])w.eval(read('js/'+f+'.js'));
  w.eval(read('contact-photos.js'));w.eval(read('js/notifications.js')+'\nwindow.RunnerAlerts=RunnerAlerts;');w.eval(read('app.js'));
- await settle();return {w,q,calls,end:()=>dom.window.close()};
+ for(let n=0;n<40&&!q('#runnerAlerts')?.open;n++)await settle();
+ return {w,q,calls,end:()=>dom.window.close()};
 }
 test('Invitation après identification, report, cloche disponible et pas de test bénévole',async()=>{
  const {q,w,calls,end}=await start('benevole');
@@ -45,6 +51,40 @@ test('Entraînement référent sans planning réel, sans accès admin, écriture
   q('#quitTraining').click();q('#uxConfirm').click();await settle();
   assert.equal(q('#refTraining'),null);assert.equal(q('#alertBell').hidden,false);assert.equal(q('#userLabel').textContent,'Compte fictif');
   assert.equal(q('#runnerAlerts').open,false);w.navigate('messages');assert.doesNotMatch(q('#pageContent').textContent,/Exercice de panne/);
+ }finally{end()}
+});
+
+
+test('Formulaire ouvert, aucune disponibilité pour le référent, y compris pendant un exercice',async()=>{
+ const {q,w,calls,end}=await start('referent',true);
+ try{
+  q('.ra-later').click();
+  async function check(){
+   assert.equal(q('[data-page="form"],[data-action-link="form"],#volunteerForm'),null);
+   assert.doesNotMatch(q('#pageContent').textContent,/disponibilités|Le formulaire est ouvert/i);
+   assert.ok(q('[data-page="myshifts"]'));assert.ok(q('[data-page="planning"]'));
+   q('#navMore').click();
+   assert.ok(q('#navDrawer [data-page="myshifts"]'));
+   assert.equal(q('#navDrawer [data-page="form"]'),null);
+   q('#closeNavDrawer').click();
+   w.navigate('messages');assert.doesNotMatch(q('#pageContent').textContent,/Le formulaire est ouvert/);
+   w.navigate('form');w.navigate('forms');
+   assert.equal(q('#volunteerForm,#formSettings'),null);
+   for(const action of ['formStart','formSubmit','adminFormSubmit'])
+    await assert.rejects(w.Transport.mutate(action,{}),/réservées aux bénévoles/);
+  }
+  await check();
+  q('#desktopNav [data-training]').click();q('#uxConfirm').click();await settle();
+  assert.ok(q('#refTraining'));w.navigate('home');await check();
+  assert.deepEqual(calls,[]);
+ }finally{end()}
+});
+test('Le bénévole conserve le formulaire et le rappel quand les disponibilités sont ouvertes',async()=>{
+ const {q,w,end}=await start('benevole',true);
+ try{
+  q('.ra-later').click();assert.ok(q('[data-page="form"]'));assert.ok(q('#volunteerForm'));
+  w.navigate('home');assert.ok(q('[data-action-link="form"]'));
+  q('[data-action-link="form"]').click();assert.ok(q('#volunteerForm [name=first0]'));
  }finally{end()}
 });
 
