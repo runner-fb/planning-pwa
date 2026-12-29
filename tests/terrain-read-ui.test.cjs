@@ -84,3 +84,19 @@ test('Les rappels de formulaire et de validation cessent après réponse, la con
   assert.equal(t.calls.length,0);
  }finally{t.dom.window.close();}
 });
+
+test('Une relève reçue en attente de lecture ne propose jamais une annulation de conflit',async()=>{
+ const db=new IDBFactory(), first=await session('referent',db);
+ try{
+   for(const [opId,state] of [['acceptee','received'],['rejetee','conflict']]){
+     await first.w.Queue.enqueue({action:'runnerRelief',payload:{type:'handover',incomingId:'p1'},opId,state});
+   }
+ }finally{first.dom.window.close();}
+ const t=await session('referent',db);
+ try{
+   t.w.navigate('terrain');
+   assert.ok(t.q('[data-discard-relief="rejetee"]'));
+   assert.equal(t.q('[data-discard-relief="acceptee"]'),null);
+   assert.equal((await t.w.Queue.list()).length,2);
+ }finally{t.dom.window.close();}
+});

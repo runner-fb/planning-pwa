@@ -1895,14 +1895,15 @@
     var currentPair=RunnerHandover.boundary(d,appNow());if(currentPair)state.terrainShift=currentPair.to.id;
     const key=[state.user.id,d.config.epoch,d.config.year,state.testMode,currentPair?.to.id].join('/');
     if(key!==reliefBoard.key)reliefBoard={key,view:'people',query:'',filter:''};
-    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{board:reliefBoard,sending:!state.testMode&&reliefPending.some(r=>r.state==='pending'),failed:!state.testMode&&reliefPending.some(r=>r.state!=='pending'),now:appNow,esc:esc,save:saveRelief,fleet:terrainAction,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;state.fleetFromShift=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
+    // Une relève reçue peut attendre son actualisation, sans être à arbitrer.
+    const failed=state.testMode?[]:reliefPending.filter(r=>r.state==='blocked'||r.state==='conflict');
+    reliefCleanup=ScreenHandover.mount(c,reliefView(d),{board:reliefBoard,sending:!state.testMode&&reliefPending.some(r=>r.state==='pending'),failed:failed.length>0,now:appNow,esc:esc,save:saveRelief,fleet:terrainAction,pause:function(){reliefPaused=true;},resume:function(){reliefPaused=false;},refresh:function(){reliefPaused=false;render();},vehicle:function(id){state.vehicleId=id;state.fleetFromShift=id;go('vehicles');},posts:function(){reliefPosts=true;render();}});
     const title=c.querySelector('.rp-head h2');
     if(title&&currentPair){
       const start=RunnerHandover.period(currentPair.to)[0];
       title.insertAdjacentHTML('beforeend','<small class="br-timer" data-start="'+start+'"></small>');
       tickRelief();
     }
-    var failed=(state.testMode?[]:reliefPending).filter(function(r){return r.state!=='pending';});
     function actionLabel(r){
       const p=r.payload||{},v=(d.vehicles||[]).find(x=>x.id===p.vehicleId);
       const type=({vehicleWait:'Arrêt du véhicule',changePost:'Changement de poste',arrival:'Arrivée',handover:'Relève',startDuty:'Prise de poste',planReplacement:'Remplacement',absent:'Absence',late:'Retard',depart:'Départ',undo:'Annulation',resetArrival:'Correction d’arrivée'})[p.type]||'Relève';
