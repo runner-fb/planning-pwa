@@ -169,7 +169,7 @@ details > summary { cursor:pointer; font-weight:800; padding:8px 0; }
 .reception-evidence { max-width:100%; max-height:260px; object-fit:contain; border-radius:12px; }
 
 /* Admin workflow and the single official image supplied for this edition. */
-:root { --brand-image: url('../../icon-192.png?v=beauregard63'); }
+:root { --brand-image: url('../../icon-192.png?v=beauregard64'); }
 .brand-mark, .boot-card .brand-mark { background: #fff var(--brand-image) center / cover no-repeat; border:0; border-radius:10px; color:transparent; }
 .login-brand .brand-mark { width:80px; height:80px; }
 .side-rail .brand-mark { width:64px; height:64px; flex-shrink:0; }
@@ -221,7 +221,6 @@ progress { width:100%; height:12px; accent-color:var(--success); }
 
 /* Espace bénévole : navigation et lecture compactes. */
 .volunteer-logo{display:none}
-.volunteer-space .volunteer-logo{display:block;width:48px;height:48px;flex:0 0 48px;background-size:contain}
 .volunteer-space .topbar{flex-wrap:nowrap;padding:8px 16px;gap:12px}
 .volunteer-space .topbar-context,.volunteer-space #userAvatar,.volunteer-space .page-heading,.volunteer-space #showSyncDetails{display:none}
 .volunteer-space .topbar-user{min-width:0;justify-content:flex-end}
@@ -273,7 +272,6 @@ progress { width:100%; height:12px; accent-color:var(--success); }
 .volunteer-brand{display:none}
 .volunteer-space .topbar{background:var(--aqua,#a5f5f1);border-bottom:3px solid var(--text);padding:16px;justify-content:space-between;gap:10px;color:var(--text)}
 .volunteer-space .volunteer-brand{display:flex;align-items:center;gap:6px;min-width:0}
-.volunteer-space .volunteer-logo{width:32px;height:38px;flex-basis:32px;border-radius:8px 8px 8px 0;background-size:cover}
 .volunteer-brand b{font-size:12px;letter-spacing:.07em;display:block}
 .volunteer-brand small{display:block;font-size:12px;white-space:nowrap}
 .volunteer-space .topbar-user{border:1px solid var(--border);border-radius:12px;padding:4px 6px;gap:2px;flex:0 1 auto}
@@ -297,12 +295,21 @@ progress { width:100%; height:12px; accent-color:var(--success); }
 
 /* Identité et navigation : plus lisibles dans la hauteur existante. */
 .runner-header .topbar{background:var(--aqua,#a5f5f1);border-bottom:3px solid var(--text);padding:10px 16px;gap:8px;justify-content:space-between;flex-wrap:nowrap;min-height:92px;box-sizing:border-box}
-.runner-header .volunteer-brand{display:flex;align-items:center;gap:7px;min-width:0}.runner-header .volunteer-logo{display:block;width:42px;height:46px;flex:0 0 42px;background-size:cover}
+.runner-header .volunteer-brand{display:flex;align-items:center;gap:clamp(6px,2.4vw,12px);flex:1 0 auto;min-width:0}
+/* Les 72 px du logo tiennent dans le bandeau de 92 px, même avec la cloche. */
+.runner-header .volunteer-logo{
+  --logo-size:clamp(56px,20vw,72px);
+  display:block;
+  width:var(--logo-size);
+  height:var(--logo-size);
+  flex:none;
+  background-size:contain;
+}
 .runner-header .volunteer-brand b,.runner-header .volunteer-brand small{font-size:14px;line-height:1.25;letter-spacing:.02em}
 .runner-header .topbar-context,.runner-header #userAvatar{display:none}.runner-header .topbar-user{display:flex;align-items:center;gap:2px;min-width:0;border:1px solid var(--border);border-radius:12px;padding:6px;flex:0 1 auto}
 .identity-label{min-width:0;text-align:center}.runner-header #userLabel{font-size:13px;font-weight:750;white-space:normal}.runner-header .topbar-user .icon-button{min-width:30px;padding:2px;font-size:20px}#identityExtras small{display:block;font-size:10px;font-weight:500;line-height:1.3}
 .view-switch{display:flex;gap:1px;margin-top:3px;flex-wrap:wrap;justify-content:center}.view-switch button{font:inherit;font-size:9px;border:0;border-radius:5px;padding:4px 3px;min-height:28px;background:transparent;color:var(--text)}.view-switch button[aria-pressed=true]{background:var(--text);color:white}
-@media(max-width:359px){.runner-header .topbar{padding-left:10px;padding-right:10px}.runner-header .volunteer-brand b,.runner-header .volunteer-brand small{font-size:12px}.runner-header .volunteer-logo{width:36px;flex-basis:36px}.runner-header #userLabel{font-size:12px}}
+@media(max-width:359px){.runner-header .topbar{padding-left:10px;padding-right:10px}.runner-header .volunteer-brand b,.runner-header .volunteer-brand small{font-size:12px}.runner-header #userLabel{font-size:12px}}
 .badge.priority-urgent{background:#b72b42;color:#fff}.badge.priority-important{background:#ffcb72;color:#5e3500}.badge.priority-normal{background:#d8eddf;color:#205b39}.badge.priority-info{background:#dceafb;color:#234e78}
 .concert-tile{display:grid;grid-template-columns:82px minmax(0,1fr);gap:12px;align-items:center;overflow:hidden;border-radius:14px;background:#e0f4ef;margin:10px 0;min-height:92px}.concert-tile:not(:has(.concert-photo)){grid-template-columns:1fr}.concert-photo{display:block;width:82px;height:100%;min-height:100px;object-fit:cover}.concert-caption{display:grid;gap:5px;padding:10px 10px 10px 0;min-width:0}.concert-tile:not(:has(.concert-photo)) .concert-caption{padding:12px}.concert-caption b{font-size:19px;line-height:1.15;overflow-wrap:anywhere}.concert-caption>span{font-size:13px;font-weight:750}.concert-caption small{font-size:12px;color:var(--muted)}.concert-day .concert-tile:nth-of-type(even){background:#f2ebf9}
 .team-search{margin-bottom:14px}.team-search .search{width:100%;box-sizing:border-box}.team-stats{display:flex;gap:4px 12px;flex-wrap:wrap;font-size:11px;color:var(--muted);padding:7px 2px;line-height:1.4}.team-card{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:10px;align-items:center;border-bottom:1px solid var(--border);padding:14px 0}.team-card:last-child{border-bottom:0}.team-person.person-row{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px 12px;padding:0;border:0;min-width:0}.team-person .avatar{width:76px;height:86px;border-radius:12px}.team-person .person-main{min-width:0;text-align:left}.team-person .person-main b{font-size:16px;line-height:1.2;overflow-wrap:break-word}.team-flags{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:3px 8px;font-size:10px;color:var(--muted);font-weight:500;text-align:left}.team-flags .form-received{color:#23643c}.team-actions{display:flex;flex-direction:column;gap:8px}.contact-icon{width:44px;height:44px;display:grid;place-items:center;background:var(--aqua,#a5f5f1);color:var(--text);border:1px solid var(--border);border-radius:12px;text-decoration:none;font-size:22px}.contact-head .photo-avatar{width:100px;height:114px;border-radius:14px}
@@ -328,11 +335,10 @@ progress { width:100%; height:12px; accent-color:var(--success); }
 @media print{.organise-steps,.test-controls{display:none!important}.admin-space .plan-day.mobile-day-hidden{display:block}.admin-space .planning-columns{grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}}
 /* Compact identity, readable branding and focused preparation. */
 .runner-header .topbar{width:100%;min-width:0;min-height:92px;padding:8px 10px;gap:6px}
-.runner-header .volunteer-logo{width:52px;height:60px;flex-basis:52px}
-.runner-header .volunteer-brand{gap:5px;flex:1 1 auto}
 .runner-header .volunteer-brand b{font-size:clamp(14px,3.8vw,21px);letter-spacing:0;white-space:normal;overflow-wrap:normal}
 .runner-header .volunteer-brand small{font-size:clamp(12px,3.3vw,18px);white-space:nowrap}
-.runner-header .topbar-user{padding:3px;border:0;flex:0 0 auto;max-width:45%}
+.runner-header .topbar-user{padding:3px 0;border:0;max-width:45%}
+.runner-header .identity-label{line-height:1.2;margin-inline-end:2px;overflow-wrap:anywhere}
 .view-switch{display:flex;flex-wrap:nowrap;gap:2px;max-width:none}
 .view-switch button{flex:0 0 28px;width:28px;min-width:28px;min-height:32px;padding:3px;font-size:12px;font-weight:800}
 .test-controls{gap:3px}.test-controls label{font-size:10px}.test-controls input{width:16px;height:16px}
@@ -345,4 +351,4 @@ progress { width:100%; height:12px; accent-color:var(--success); }
 .form-recipients{max-height:50vh;overflow:auto}.form-recipients .check{padding:10px 0}
 .form-recipients input[type=checkbox],#formSettings input[type=checkbox]{width:20px;height:20px;flex:0 0 20px}
 .vehicles-app{display:block;border:0;width:100%;height:calc(100dvh - 185px);min-height:420px;border-radius:12px}
-@media(min-width:600px){.runner-header .volunteer-logo{width:64px;height:68px;flex-basis:64px}.view-switch button{width:36px;flex-basis:36px}}
+@media(min-width:600px){.view-switch button{width:36px;flex-basis:36px}}

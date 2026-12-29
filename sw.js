@@ -1,7 +1,7 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
  * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'beauregard63';
+const RELEASE = 'beauregard64';
 const PREFIX = 'beauregard-v2-shell-';
 const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
@@ -31,7 +31,8 @@ const SHELL_FILES = [
   './js/runner-entry.js?v=RELEASE','./js/runner-operational.js?v=RELEASE', './js/runner-planning.js?v=RELEASE', './js/runner-planning-ui.js?v=RELEASE',
   './manifest.json',
   './icon-192.png?v=RELEASE','./icon-512.png?v=RELEASE','./icon.svg?v=RELEASE',
-  './icon-192-maskable.png?v=RELEASE','./icon-512-maskable.png?v=RELEASE'
+  './icon-192-maskable.png?v=RELEASE','./icon-512-maskable.png?v=RELEASE',
+  './badge-navette-96.png?v=RELEASE'
 ].map(path => path.replace('?v=RELEASE', '?v=' + RELEASE));
 
 
@@ -134,7 +135,9 @@ self.addEventListener('push',event=>{
     ['test',['Beauregard · Test réussi','Cet appareil reçoit les notifications.','notifications']]
   ]);
   const [title,body,destination]=types.get(msg.kind)||['Beauregard','Une information t’attend dans Runner.',msg.destination==='messages'?'messages':'validation'];
+  // Android utilise le masque du badge près de l'heure et l'icône couleur dans la notification.
   event.waitUntil(self.registration.showNotification(title,{body,icon:'./icon-192.png?v='+RELEASE,
+    badge:'./badge-navette-96.png?v='+RELEASE,
     tag:'runner-'+(msg.kind==='vehicles'?'blocages':String(msg.id||destination).slice(0,40)),data:{destination}}));
 });
 self.addEventListener('notificationclick',event=>{

@@ -321,7 +321,6 @@ body:has(#runnerReception[open]){overflow:hidden}
 @media(max-width:450px){
  body.runner-header .topbar:has(#alertBell:not([hidden])) .topbar-user{max-width:53%;gap:0}
  body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand small{white-space:normal;font-size:.71rem}
- body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-logo{width:36px;flex:0 0 36px;height:44px}
  body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand b{font-size:clamp(11px,3.38vw,14px)}
  body.runner-header .topbar #userLabel{overflow-wrap:anywhere;white-space:normal;font-size:12px}
 }
@@ -360,4 +359,4 @@ body:has(#runnerReception[open]){overflow:hidden}
 #formSettings details label{margin-block:12px}
 #formDirty{color:#8f3610;font-weight:650}
 
-body .brand-mark,body .boot-card .brand-mark,body.runner-header .volunteer-logo{background:transparent url("./icon-192.png?v=beauregard63") no-repeat center/contain}
+body .brand-mark,body .boot-card .brand-mark,body.runner-header .volunteer-logo{background:transparent url("./icon-192.png?v=beauregard64") no-repeat center/contain}

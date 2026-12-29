@@ -88,6 +88,18 @@ test('Android dispose de deux icônes adaptatives distinctes et disponibles hors
   }
 });
 
+test('Le symbole de notification est un PNG de 96 px avec transparence, disponible hors ligne',async()=>{
+  const w=worker();
+  await w.run('install');
+  const file='badge-navette-96.png';
+  assert.ok(w.files.has(file+'?v='+activeBuild));
+  const bytes=fs.readFileSync(path.join(root,file));
+  assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(bytes.readUInt32BE(16),96);
+  assert.equal(bytes.readUInt32BE(20),96);
+  assert.equal(bytes[25],6,'Le pictogramme Android doit conserver sa couche alpha');
+});
+
 test('Le lot reste inactif si le HTML diverge ou si le réseau est coupé',async()=>{
   for(const w of [worker(index.replaceAll(activeBuild,'ancienne')),worker(index,true)]) {
     await assert.rejects(w.run('install'),/incomplète|Coupure/);
