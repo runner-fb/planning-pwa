@@ -63,6 +63,31 @@ test('La PWA annonce la version de la page et prépare ses dépendances',async()
   for(const name of w.files)assert.ok(fs.existsSync(path.join(root,name.split('?')[0])),name);
 });
 
+test('Android dispose de deux icônes adaptatives distinctes et disponibles hors ligne',async()=>{
+  const w=worker();
+  await w.run('install');
+  assert.match(index, /rel="manifest" href="\.\/manifest\.json"/);
+  const manifest=JSON.parse(read('manifest.json'));
+  assert.equal(manifest.id,'./');
+  for(const size of [192,512]){
+    const icon=purpose=>{
+      const item=manifest.icons.find(i=>i.purpose===purpose && i.sizes===size+'x'+size);
+      assert.ok(item, purpose+' '+size);
+      assert.equal(item.type,'image/png');
+      assert.ok(item.src.endsWith('?v='+activeBuild));
+      assert.ok(w.files.has(item.src.slice(2)),item.src);
+      const bytes=fs.readFileSync(path.join(root,item.src.split('?')[0]));
+      assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+      assert.equal(bytes.readUInt32BE(16),size);
+      assert.equal(bytes.readUInt32BE(20),size);
+      return bytes;
+    };
+    const adaptive=icon('maskable');
+    assert.equal(adaptive[25],2,'Export RVB sans canal alpha');
+    assert.ok(!adaptive.equals(icon('any')),'Le cadrage Android doit être spécifique');
+  }
+});
+
 test('Le lot reste inactif si le HTML diverge ou si le réseau est coupé',async()=>{
   for(const w of [worker(index.replaceAll(activeBuild,'ancienne')),worker(index,true)]) {
     await assert.rejects(w.run('install'),/incomplète|Coupure/);

@@ -1,7 +1,7 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
  * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'beauregard62';
+const RELEASE = 'beauregard63';
 const PREFIX = 'beauregard-v2-shell-';
 const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
@@ -29,8 +29,9 @@ const SHELL_FILES = [
   './assets/beauregard-2027.jpg',
 
   './js/runner-entry.js?v=RELEASE','./js/runner-operational.js?v=RELEASE', './js/runner-planning.js?v=RELEASE', './js/runner-planning-ui.js?v=RELEASE',
-  './manifest.json?v=RELEASE',
-  './icon-192.png?v=RELEASE','./icon-512.png?v=RELEASE','./icon-512-maskable.png?v=RELEASE','./icon.svg?v=RELEASE'
+  './manifest.json',
+  './icon-192.png?v=RELEASE','./icon-512.png?v=RELEASE','./icon.svg?v=RELEASE',
+  './icon-192-maskable.png?v=RELEASE','./icon-512-maskable.png?v=RELEASE'
 ].map(path => path.replace('?v=RELEASE', '?v=' + RELEASE));
 
 
@@ -93,9 +94,12 @@ self.addEventListener('fetch', (e) => {
   // Les liens directs et les paramètres de l'URL restent intacts.
   const path = url.pathname.slice(new URL(self.registration.scope).pathname.length);
   const entry = req.mode==='navigate' && (path==='' || path==='index.html');
-  if (entry || SHELL_FILES.includes('./'+path+url.search)) {
+  // Les anciennes installations peuvent encore demander le manifeste avec un numéro de version.
+  const legacyManifest = path==='manifest.json' && /^\?v=beauregard\d+$/.test(url.search);
+  if (entry || legacyManifest || SHELL_FILES.includes('./'+path+url.search)) {
     e.respondWith(caches.open(SHELL).then(async cache => {
-      const match = await cache.match(entry?'./index.html':req);
+      const key = entry ? './index.html' : legacyManifest ? './manifest.json' : req;
+      const match = await cache.match(key);
       return match || fetch(req,{cache:'reload'});
     }));
     return;
