@@ -11,6 +11,11 @@
    if(!['requests','review','track','all'].includes(page)||page==='track'&&!manager||role==='admin'&&page!=='track')page='all';
    if(page==='review'&&(!r||r.sentAt))page='requests';
    function team(sh){
+     const peers=root.RunnerDuties.related(snap,sh);
+     const own=rosterHTML(sh);
+     return own+peers.map(other=>'<h4>'+e((root.RunnerDuties.special(other.id)?'Permanence':'Équipe')+' · '+other.start+'–'+other.end)+'</h4>'+rosterHTML(other)).join('');
+   }
+   function rosterHTML(sh){
      const groups={'Conducteurs':[],'Chargeurs':[],'Référents':[],'Autres postes':[]};
      P.roster(snap,sh.id).forEach(id=>{
        const p=snap.people.find(x=>x.id===id)||{},rot=snap.rotations.filter(x=>x.personId===id && x.shiftId===sh.id);
@@ -24,7 +29,7 @@
      });
      return Object.entries(groups).filter(x=>x[1].length).map(([k,v])=>'<p><b>'+k+'</b><br>'+v.join('<br>')+'</p>').join('');
    }
-   function block(sh,open){return '<details class="card br-plan-shift" '+(open?'open':'')+'><summary>'+e(ctx.day(sh.date)+' · '+sh.start+'–'+sh.end)+(P.roster(snap,sh.id).includes(me)?'<span class="br-tag">Moi</span>':'')+'</summary>'+team(sh)+'</details>';}
+   function block(sh,open){return '<details class="card br-plan-shift" '+(open?'open':'')+'><summary>'+e((root.RunnerDuties.special(sh.id)?'Permanence référent · ':'')+ctx.day(sh.date)+' · '+sh.start+'–'+sh.end+(root.RunnerDuties.special(sh.id)?sh.start<'06:00'?' · début le lendemain matin':sh.end<sh.start?' · fin le lendemain':'':''))+(P.roster(snap,sh.id).includes(me)?'<span class="br-tag">Moi</span>':'')+'</summary>'+team(sh)+'</details>';}
    function describe(rows){return rows.length?rows.map(s=>e(s.start+'–'+s.end)+' · '+s.segments.map(x=>e([x.start+'–'+x.end,x.role,x.vehicleLabel&&'Véhicule '+x.vehicleLabel].filter(Boolean).join(' · '))).join(', ')).join('<br>'):'Aucun créneau';}
    const slotLabel=id=>{const sh=snap.shifts.find(x=>x.id===id);return sh?[sh.name,sh.start+'–'+sh.end].filter(Boolean).join(' · '):id;};
    const stage=pub.mode==='draft'?'provisoire':'définitif',pending=!!r&&!r.sentAt;

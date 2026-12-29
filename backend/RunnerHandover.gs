@@ -231,7 +231,7 @@ function runnerRelief_(s,u,d,op){
   if(!pub)throw Error('Publie le planning avant la relève.');
   const snap=runnerLegacySnapshot_(s,pub);
   if(snap.assignments.some(a=>a.personId===d.incomingId && !snap.shifts.some(sh=>sh.id===a.shiftId)))throw Error('Un autre créneau de ce bénévole est introuvable. Vérifie le planning.');
-  const input={...s,shifts:snap.shifts,assignments:snap.assignments,rotations:snap.rotations};
+  const input={...s,...RunnerDuties.ordinary(snap)};
   const rows=RunnerHandover.prepare(input,u,d,op);
   rows.forEach(row=>upsert_(s,'terrain',row));
   runnerOperational_(s,u,d,op,rows);
@@ -469,6 +469,8 @@ function runnerLegacySnapshot_(s,p) {
 function runnerMemberView_(s,u,view) {
   if(!['benevole','referent','admin'].includes(u.role)) return view;
   view.config.pushKey=runnerPushKey_();
+  if(u.role==='benevole'){delete view.config.runnerDuties;delete view.config.runnerDutyDays;}
+  else {view.config.runnerDuties=s.config.runnerDuties||[];view.config.runnerDutyDays=s.config.runnerDutyDays||[];}
   const pub=RunnerPlanning.latest(s);
   view.config.phase=pub?(s.config.validated?(pub.mode==='draft'?'Provisoire publié':pub.changeType==='correction'?'Définitif modifié':'Définitif publié'):'En cours de correction'):s.assignments.some(BG.active)?'Brouillon':'En préparation';
   view.forms=(view.forms||[]).filter(f=>runnerFormEdition_(f,s,f.personId));
@@ -485,7 +487,7 @@ function runnerMemberView_(s,u,view) {
     });
     // Le formulaire réutilise le catalogue des horaires proposés, sans aucune affectation de travail.
     if(s.config.formOpen)view.config.formSlots=s.shifts.filter(BG.active).map(x=>({id:x.id,date:x.date,start:x.start,end:x.end,day:x.day,name:x.name,brunch:x.brunch}));
-    view.shifts=pub?runnerLegacySnapshot_(s,pub).shifts.map(x=>({...x,version:pub.version})):[];
+    view.shifts=pub?RunnerDuties.ordinary(runnerLegacySnapshot_(s,pub)).shifts.map(x=>({...x,version:pub.version})):[];
     view.access=view.access.filter(a=>a.personId===u.id);
     view.arbitrations=[];
   }
@@ -538,7 +540,7 @@ function runnerPublish_(s,u,d,op,source) {
     s.config.validated=true;
   }
   if(!source && d.draftRevision!==runnerDraft_(s).revision)throw Error('Le brouillon a changé. Actualise avant de publier.');
-  const pub=RunnerPlanning.publish(s,u,d,op,now_(),source);
+  const pub=RunnerPlanning.publish(s,u,d,op,now_(),source||RunnerDuties.source(s,runnerEnabled_));
   pub.affectedIds.forEach(pid=>runnerQueueReview_(s,pub,pid,'publication'));
   if(pub.affectedIds.length)upsert_(s,'messages',{id:'publication-'+pub.id,title:pub.changeType==='correction'?'Ton planning a été modifié':'Ton planning '+(pub.mode==='draft'?'provisoire':'définitif')+' est disponible',body:'Retrouve les journées à examiner dans ton planning.',targets:{people:pub.affectedIds},active:true,urgent:pub.urgent,publicationId:pub.id});
   return {number:pub.number,mode:pub.mode,affectedCount:pub.affectedIds.length,emailsQueued:pub.affectedIds.length};
@@ -604,6 +606,7 @@ function runnerReviewJobs_(s) {
 }
 function runnerDraft_(s) {
   const clean=RunnerPlanning.snapshot(s);
+  clean.runnerDuties=s.config.runnerDuties||[];clean.runnerDutyDays=s.config.runnerDutyDays||[];
   return {assignments:clean.assignments,rotations:clean.rotations,revision:hash_(JSON.stringify(clean))};
 }
 function runnerEditDraft_(s,u,d) {
@@ -613,6 +616,7 @@ function runnerEditDraft_(s,u,d) {
   const a=rotation?s.assignments.find(x=>BG.active(x)&&x.shiftId===rotation.shiftId&&x.personId===rotation.personId):s.assignments.find(x=>BG.active(x)&&x.id===d.id);
   const person=s.people.find(x=>x.id===d.personId);
   if(!a||!runnerEnabled_(person))throw Error('Choisis une personne disponible.');
+  if(person.role==='referent'||s.people.some(x=>x.id===a.personId&&x.role==='referent'))throw Error('L’admin règle les permanences dans Permanences référents.');
   const sh=s.shifts.find(x=>x.id===a.shiftId), nextRole=String(d.role||rotation?.role||a.role||'À affecter');
   if((person.role==='referent')!==(nextRole==='Référent'))throw Error('Un poste de référent est réservé à un référent. Choisis une autre affectation.');
   if(!sh||!['Conducteur','Chargeur','À affecter','Référent'].includes(nextRole))throw Error('Créneau ou poste inconnu.');
