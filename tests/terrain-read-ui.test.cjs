@@ -55,7 +55,7 @@ test('Les alertes de deux incidents sur la même voiture se ferment séparément
   d.messages.push({id:'info',title:'Consigne',body:'Rendez-vous au parking',priority:'Info'});
  });
  try{
-  assert.equal(t.q('.br-reception'),null);
+  assert.ok(t.q('.br-reception[data-open-reception]'));
   assert.match(t.q('#pageContent').textContent,/Casse/);
   assert.doesNotMatch(t.q('#pageContent').textContent,/Panne|Plein à faire/);
   t.w.navigate('messages');

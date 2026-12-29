@@ -347,3 +347,17 @@ body:has(#runnerReception[open]){overflow:hidden}
 [data-duty-error]:not(:empty){border-left:4px solid #af3721;padding:8px;font-weight:700}
 @media(max-width:440px){#modalRoot .modal #runnerDialogForm + .modal-actions{display:grid;grid-template-columns:1fr;gap:8px}#modalRoot .modal #runnerDialogForm + .modal-actions .button{width:100%;min-width:0;white-space:normal}#modalRoot .modal #runnerDialogForm + .modal-actions #uxConfirm{grid-row:1}}
 @media print{.br-duties button,.br-duties>p{display:none!important}.br-duties>summary{list-style:none}}
+
+#identityExtras.referent-reception{display:flex;align-items:center;gap:10px;padding:7px 14px;background:#fbfffd;border-bottom:1px solid #d6e5de}
+#identityExtras.referent-reception small{font-weight:750;color:#20564b}
+#identityExtras.referent-reception .br-reception{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;min-width:0;max-width:380px;min-height:44px;background:#103d36;color:white;border:0;border-radius:12px;font:inherit;font-weight:720;font-size:14px}
+.br-reception svg{width:21px;height:21px;flex-shrink:0}
+.form-back{margin-block:8px 14px}
+.form-preview{min-width:0}
+.form-preview [data-preview-feedback]{padding:10px;border-radius:10px;background:#dbfdf4;color:#123e36}
+.form-preview label,.form-preview legend,#volunteerForm label,#volunteerForm legend{overflow-wrap:anywhere;white-space:normal;max-width:100%}
+#volunteerForm fieldset,#volunteerForm input,#volunteerForm select,#volunteerForm textarea,#formSettings details{min-width:0;max-width:100%}
+#formSettings details label{margin-block:12px}
+#formDirty{color:#8f3610;font-weight:650}
+
+body .brand-mark,body .boot-card .brand-mark,body.runner-header .volunteer-logo{background:transparent url("./icon-192.png") no-repeat center/contain}

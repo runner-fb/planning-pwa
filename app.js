@@ -296,20 +296,22 @@
   }
   // L'application Réception reste montée pendant les synchronisations de Runner.
   function openReception(){
-    if(state.authRole!=='admin'||state.role!=='admin'||document.querySelector('#runnerReception')||!canLeave())return;
+    const ref=state.role==='referent';
+    const authorized=()=>ref?state.role==='referent'&&['admin','referent'].includes(state.authRole):state.authRole==='admin'&&state.role==='admin';
+    if(!authorized()||document.querySelector('#runnerReception')||!canLeave())return;
     if(!state.testMode&&!navigator.onLine){notice('Connecte-toi au réseau pour ouvrir Réception véhicules.','info');return;}
     closeNavDrawer();saveScreen();
     const trial=!!state.testMode,owner=state.user;
     const dlg=document.createElement('dialog');
-    dlg.id='runnerReception';dlg.setAttribute('aria-label','Administration de Réception véhicules');
-    dlg.innerHTML='<header><button type="button" class="br-back">‹ Runner</button><strong>Réception véhicules</strong><small>'+(trial?'TEST':'Admin')+'</small></header>'+
+    dlg.id='runnerReception';dlg.setAttribute('aria-label','Réception véhicules');
+    dlg.innerHTML='<header><button type="button" class="br-back">‹ Runner</button><strong>Réception véhicules</strong><small>'+(trial?'TEST':ref?'Référent':'Admin')+'</small></header>'+
       '<div class="br-loading" role="status">Ouverture de Réception véhicules…</div>'+
-      '<iframe title="Administration de Réception véhicules" allow="camera; fullscreen" referrerpolicy="no-referrer" hidden></iframe>';
+      '<iframe title="Réception véhicules" allow="camera; fullscreen" referrerpolicy="no-referrer" hidden></iframe>';
     const frame=dlg.querySelector('iframe'),back=dlg.querySelector('.br-back'),progress=dlg.querySelector('.br-loading');
     let waiting=false,loaded=false,timer,linked=false;
     const target=new URL('/beauregard-vehicules/',location.origin);
-    target.search='?runnerAdmin=1&embedded=1&version=54'+(trial?'&trial=1':'');
-    const valid=()=>dlg.open&&owner?.id===state.user?.id&&state.authRole==='admin'&&state.role==='admin'&&trial===!!state.testMode;
+    target.search=(ref?'?runnerReferent':'?runnerAdmin')+'=1&embedded=1&version=59'+(trial?'&trial=1':'');
+    const valid=()=>dlg.open&&owner?.id===state.user?.id&&authorized()&&trial===!!state.testMode;
     const notifyCar=data=>frame.contentWindow?.postMessage({channel:'beauregard-54',...data},target.origin);
     function finish(){
       if(loaded){notifyCar({type:'leave'});return;}
@@ -327,12 +329,12 @@
       if(action==='ready'&&!waiting&&!linked){
         waiting=true;
         try{
-          const pass=trial?null:await Transport.read('vehicleAdminAccess',{});
+          const pass=trial?null:await Transport.read(ref?'vehicleReferentAccess':'vehicleAdminAccess',{});
           if(!valid())return;
           if(!trial&&!pass?.ticket)throw Error();
           linked=true;
           notifyCar({type:'start',trial,ticket:pass?.ticket||''});
-        }catch(_){failed('Accès indisponible. Vérifie ta connexion et ta session administrateur.');}
+        }catch(_){failed('Accès indisponible. Vérifie ta connexion et ta session Runner.');}
         finally{waiting=false;}
       }else if(action==='opened'){
         clearTimeout(timer);loaded=true;progress.hidden=true;frame.hidden=false;frame.focus();
@@ -340,7 +342,7 @@
         failed('La connexion à Réception véhicules a échoué. Vérifie le réseau puis réessaie.');
       }else if(action==='closed'){
         loaded=false;dlg.close();
-        if(!trial&&event.data.refresh)importReceipts();
+        if(!trial&&!ref&&event.data.refresh)importReceipts();
       }
     }
     async function importReceipts(){
@@ -373,16 +375,22 @@
   }
   function identityHeader(){
     if(typeof RunnerAlerts!=='undefined')RunnerAlerts.show(state.authRole||state.role,state.testMode,()=>{
+      if(state.role==='referent'){openReception();return;}
       if(state.authRole!=='admin'||state.testMode||!canLeave())return;
       if(state.role!=='admin'){state.role='admin';state.page='dashboard';state.adminVehicleView=false;nav();setTitle();render();}
       openReception();
-    });
+    },state.user?.id);
     var admin=(state.authRole||state.role)==='admin',label=$('#userLabel'),host=$('#identityExtras');
     if(!host){host=document.createElement('div');host.id='identityExtras';label.parentElement.insertBefore(host,label.nextSibling);}
     label.textContent=state.testMode?'Camille Test':admin?'Anthony':(state.user||{}).name||'Mon espace';
     document.body.classList.toggle('br-admin',admin);
-    if(admin)$('#appShell .topbar').after(host);else if(host.parentElement!==label.parentElement)label.after(host);
+    host.classList.toggle('referent-reception',state.role==='referent'&&!admin);
+    if(admin||state.role==='referent')$('#appShell .topbar').after(host);else if(host.parentElement!==label.parentElement)label.after(host);
     host.innerHTML=admin?'<div class="view-switch" role="group" aria-label="Choisir la vue">'+[['admin','Admin','Administration'],['referent','Référent','Référent'],['benevole','Bénévole','Bénévole']].map(function(x){return '<button type="button" data-view-role="'+x[0]+'" title="'+x[2]+'" aria-label="'+x[2]+'" aria-pressed="'+((state.adminVehicleView?'fleetadmin':state.role)===x[0])+'">'+x[1]+'</button>';}).join('')+'</div>'+(state.role==='admin'?'<button type="button" class="br-reception" data-view-role="fleetadmin" aria-haspopup="dialog">'+navIcon('vehicles')+' Réception véhicules <span aria-hidden="true">›</span></button>':'')+'<div class="test-controls"><label><input id="testModeSwitch" type="checkbox" '+(state.testMode?'checked':'')+'> Version test</label>'+(state.testMode?'<button type="button" id="testClock" aria-label="Régler le jour et l’heure fictifs">◷</button>':'')+'</div>':state.role==='referent'?'<small>Référent</small>':'';
+    if(state.role==='referent'){
+      const b=document.createElement('button');b.type='button';b.className='br-reception';b.dataset.openReception='';b.setAttribute('aria-haspopup','dialog');
+      b.innerHTML=navIcon('vehicles')+' Réception véhicules <span aria-hidden="true">›</span>';b.onclick=openReception;host.appendChild(b);
+    }
     document.body.classList.toggle('runner-header',admin||['referent','benevole'].includes(state.role));
     host.querySelectorAll('[data-view-role]').forEach(function(b){b.onclick=function(){if(b.dataset.viewRole==='fleetadmin'){openReception();return;}if(!canLeave()||b.dataset.viewRole===(state.adminVehicleView?'fleetadmin':state.role))return;closeNavDrawer();state.reviewPage='all';state.reviewFilter='';state.expandedShift='';state.fleetFromShift='';state.adminVehicleView=false;state.role=b.dataset.viewRole;state.page=state.role==='admin'?'dashboard':'home';state.personId='';state.vehicleId='';saveLocal();nav();setTitle();syncBadge();render();};});
   }
@@ -400,7 +408,7 @@
     $("#pageTitle").textContent = m[1];
     $("#pageSubtitle").textContent = m[2];
     $("#pageCrumb").textContent = m[1];
-    document.title = m[1] + " — Beauregard";
+    document.title = "Runner Fb27";
   }
 
   function nav() {
@@ -1223,7 +1231,7 @@
   }
 
   function formQuestionLabels(){
-    const defaults={first:'Premier choix',second:'Second choix',work:'Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix',concerts:'Concerts souhaités (3 maximum)'};
+    const defaults={title:'Mes disponibilités',first:'Premier choix',second:'Second choix',work:'Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix',concerts:'Concerts souhaités (3 maximum)',partners:'Tu souhaites travailler avec un autre bénévole ?',note:'Un petit mot à nous laisser ?'};
     const saved=state.data.config?.formQuestions||{};
     for(const key of Object.keys(defaults))if(saved[key])defaults[key]=saved[key];
     return defaults;
@@ -1232,12 +1240,17 @@
     var cfg=d.config||{},date=cfg.closeAt&&new Date(cfg.closeAt),value=date&&isFinite(date)?new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16):'',q=formQuestionLabels();
     var ps=AdminUX.people(d).filter(function(p){return p.role!=='referent';}),received=new Set(((d.responseStats||{}).receivedIds||[]).map(String)),known=Array.isArray((d.responseStats||{}).receivedIds),count=ps.filter(function(p){return received.has(String(p.id));}).length;
     var rows=ps.map(function(p){return listRow(personLabel(p.id),received.has(String(p.id))?'Réponse reçue':known?'Sans réponse':'État non synchronisé');}).join('');
-    c.innerHTML=card('1. Édition','<form id="formSettings" class="form-grid"><label>Clôture des réponses<input name="closeAt" type="datetime-local" value="'+esc(value)+'" required></label><label class="check"><input name="formOpen" type="checkbox" '+(cfg.formOpen?'checked':'')+'>Ouvert aux bénévoles</label><details class="full"><summary>Éditer les questions</summary><p class="muted">Les créneaux et concerts validés sont conservés. Modifie ici les intitulés des questions.</p>'+Object.keys(q).map(function(k){return '<label>'+esc(({first:'Choix 1',second:'Choix 2',work:'Contrainte professionnelle',concerts:'Concerts'})[k])+'<input data-question="'+k+'" maxlength="300" required value="'+esc(q[k])+'"></label>';}).join('')+'</details><details class="full"><summary>Éditer le mail</summary><label>Objet<input name="mailSubject" maxlength="200" required value="'+esc(cfg.formMailSubject||'Beauregard — formulaire ouvert')+'"></label><label>Texte du mail<textarea name="mailBody" rows="6" required>'+esc(cfg.formMailBody||'Bonjour {Prénom},\nMerci de renseigner tes préférences pour le festival.')+'</textarea></label><p class="muted">{Prénom} et {Nom} sont personnalisés. La date de clôture et le lien du formulaire sont ajoutés automatiquement.</p></details><button class="button primary" type="submit">Enregistrer l’édition</button></form><button class="button secondary" id="openFormSend">Envoyer le formulaire</button>')+
+    c.innerHTML=card('1. Édition','<form id="formSettings" class="form-grid"><label>Clôture des réponses<input name="closeAt" type="datetime-local" value="'+esc(value)+'" required></label><label class="check"><input name="formOpen" type="checkbox" '+(cfg.formOpen?'checked':'')+'>Ouvert aux bénévoles</label><details class="full"><summary>Éditer les questions</summary><p class="muted">Tu peux modifier tous les intitulés. Les créneaux, les concerts et les réponses sont conservés.</p>'+Object.keys(q).map(function(k){return '<label>'+esc(({title:'Titre du formulaire',first:'Choix 1',second:'Choix 2',work:'Contrainte professionnelle',concerts:'Concerts',partners:'Coéquipiers',note:'Mot de fin'})[k])+'<input data-question="'+k+'" maxlength="300" required value="'+esc(q[k])+'"></label>';}).join('')+'</details><details class="full"><summary>Éditer le mail</summary><label>Objet<input name="mailSubject" maxlength="200" required value="'+esc(cfg.formMailSubject||'Beauregard — formulaire ouvert')+'"></label><label>Texte du mail<textarea name="mailBody" rows="6" required>'+esc(cfg.formMailBody||'Bonjour {Prénom},\nMerci de renseigner tes préférences pour le festival.')+'</textarea></label><p class="muted">{Prénom} et {Nom} sont personnalisés. La date de clôture et le lien du formulaire sont ajoutés automatiquement.</p></details><button class="button secondary" type="button" id="previewQuestions">Aperçu bénévole</button><button class="button primary" type="submit">Enregistrer l’édition</button></form><p id="formDirty" role="status" hidden>Enregistre tes modifications avant l’envoi ou la relance.</p><button class="button secondary" id="openFormSend">Envoyer le formulaire</button>')+
       card('2. Réponses','<p>'+ (known?count+' / '+ps.length+' réponses reçues':'Réponses à synchroniser')+'</p><progress max="'+Math.max(ps.length,1)+'" value="'+count+'"></progress><details><summary>Voir les réponses par bénévole</summary>'+rows+'</details>')+
       card('3. Correction','<label>Bénévole<select id="formPerson">'+options(ps,state.editFormPerson,function(p){return [p.firstName,p.lastName].join(' ');})+'</select></label><button class="button secondary" id="editFormReply">Consulter / corriger la réponse</button><p class="muted">Les corrections enregistrées sont utilisées pour la prochaine simulation.</p>')+
       card('4. Relance','<p>'+(known?(ps.length-count)+' bénévole(s) sans réponse.':'Synchronise les réponses avant de relancer.')+'</p><button class="button secondary" id="openFormReminder" '+(!known?'disabled':'')+'>Choisir les personnes à relancer</button><details><summary>Historique des envois</summary>'+(d.deliveries||[]).filter(function(x){return x.kind==='form';}).slice().sort(function(a,b){return String(b.at).localeCompare(String(a.at));}).map(function(x){return listRow(personLabel(x.personId),x.status+(x.error?' · '+x.error:''),new Date(x.at).toLocaleDateString('fr-FR'));}).join('')+'</details>')+
       card('Avancement et validation','<p>'+count+' / '+ps.length+' réponses · '+(cfg.formsChecked?'Étape validée':'Étape à valider')+'</p><button class="button secondary" id="validateForms" '+(!known?'disabled':'')+'>'+(cfg.formsChecked?'Rouvrir cette étape':'Valider cette étape')+'</button>');
     wireNav();$('#formSettings').onsubmit=function(e){e.preventDefault();var f=this,close=new Date(f.elements.closeAt.value);if(!f.reportValidity()||!isFinite(close))return;var labels={};f.querySelectorAll('[data-question]').forEach(function(x){labels[x.dataset.question]=x.value.trim();});submitTask(f.querySelector('[type=submit]'),function(){return onlineAction('formSettings',{closeAt:close.toISOString(),formOpen:f.elements.formOpen.checked,questions:labels,mailSubject:f.elements.mailSubject.value.trim(),mailBody:f.elements.mailBody.value.trim()});});};
+    $('#previewQuestions').onclick=()=>previewQuestions(d,ps);
+    $('#formSettings').addEventListener('input',()=>{
+      $('#formDirty').hidden=false;
+      $('#openFormSend').disabled=$('#openFormReminder').disabled=true;
+    });
     $('#editFormReply').onclick=function(){if(!$('#formPerson').value)return;state.editFormPerson=$('#formPerson').value;go('form');};
     $('#openFormSend').onclick=function(){chooseFormRecipients(false);};$('#openFormReminder').onclick=function(){chooseFormRecipients(true);};
     $('#validateForms').onclick=function(){if(!cfg.formsChecked&&count<ps.length&&!window.confirm('Il manque '+(ps.length-count)+' réponse(s). Valider malgré cela ?'))return;submitTask(this,function(){return onlineAction('validateForms',{checked:!cfg.formsChecked});});};
@@ -2043,43 +2056,92 @@
     return [...new Set([f.note||f.notes,f.partnerNote].map(value=>String(value||'').trim()).filter(Boolean))].join('\n\n');
   }
   function renderSubmittedForm(c,d,p,reply){
+    const labels=formQuestionLabels();
     const slots=new Map([...(d.shifts||[]),...(d.config.formSlots||[])].map(s=>[s.id,s]));
     const shiftLabel=id=>{const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
-    const choices=(reply.choices||[]).map(ch=>'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>Premier choix · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
-      (ch.work?'<p>Un seul choix pour contrainte professionnelle.</p>':ch.second?'<p>Second choix · '+esc(shiftLabel(ch.second))+'</p>':'')+'</section>').join('');
+    const choices=(reply.choices||[]).map(ch=>'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+esc(labels.first)+' · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
+      (ch.work?'<p>'+esc(labels.work)+'</p>':ch.second?'<p>'+esc(labels.second)+' · '+esc(shiftLabel(ch.second))+'</p>':'')+'</section>').join('');
     const concerts=(reply.concerts||[]).map(id=>(d.concerts||[]).find(x=>x.id===id)?.artist||id);
     const partners=(reply.partners||[]).map(id=>{const person=(d.people||[]).find(x=>x.id===id);return person?[person.firstName,person.lastName].filter(Boolean).join(' '):id;});
     const note=formNote(reply);
     const email=state.testMode?'anthony@example.invalid':window.BEAUREGARD_CONFIG?.FORM_CONTACT_EMAIL||'bodereaua@gmail.com';
     const subject='Mes disponibilités Beauregard '+d.config.year+' – '+[p.firstName,p.lastName].filter(Boolean).join(' ');
-    c.innerHTML=card('Mes disponibilités','<p>Tu as transmis ton formulaire. Tu peux consulter tes réponses ici.</p>'+choices+
-      (concerts.length?'<h3>Concerts souhaités</h3><p>'+esc(concerts.join(', '))+'</p>':'')+
-      (partners.length?'<h3>Avec qui tu souhaites travailler</h3><p>'+esc(partners.join(', '))+'</p>':'')+
-      (note?'<h3>Un petit mot à nous laisser ?</h3><p class="form-response-note">'+esc(note)+'</p>':'')+
+    c.innerHTML=card(labels.title,'<p>Tu as transmis ton formulaire. Tu peux consulter tes réponses ici.</p>'+choices+
+      (concerts.length?'<h3>'+esc(labels.concerts)+'</h3><p>'+esc(concerts.join(', '))+'</p>':'')+
+      (partners.length?'<h3>'+esc(labels.partners)+'</h3><p>'+esc(partners.join(', '))+'</p>':'')+
+      (note?'<h3>'+esc(labels.note)+'</h3><p class="form-response-note">'+esc(note)+'</p>':'')+
       '<p>Une disponibilité a changé ? Écris-moi pour me le signaler.</p><a class="button primary" href="mailto:'+esc(email)+'?subject='+encodeURIComponent(subject)+'">Écrire à Anthony</a>');
   }
-  function renderVolunteerForm(c,d) {
-    var p=(d.people||[]).find(function(p){return p.id===(state.role==='admin'&&state.editFormPerson||selfPersonId());});
-    if(!p||p.role==='referent'&&state.role==='admin'){c.innerHTML=empty('Formulaire personnel','Ouvre une session bénévole pour répondre.');return;}
-    var old=(d.forms||[]).find(f=>currentForm(f,d,p.id))||{}, slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}), dates=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
-    const sent=submittedForm(d,p.id);
-    if(state.role!=='admin' && (sent || (state.authRole!=='admin'&&d.config.formReceived) || d.responseStats?.receivedIds?.includes(p.id))){
-      renderSubmittedForm(c,d,p,sent||old);
-      return;
+  function fillQuestions(host,d,p,old,labels,preview){
+    const slots=activeRows({...d,shifts:d.config.formSlots||d.shifts},'shifts').filter(s=>!s.brunch&&(s.day!=='mercredi'||p.wednesday));
+    const dates=[...new Set(slots.map(s=>s.date))].sort();
+    const rows=dates.map((date,i)=>{
+      const choice=(old.choices||[]).find(c=>c.date===date)||{},items=slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0]);
+      const slotLabel=s=>s.name||s.start+'–'+s.end;
+      return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend>'+
+        '<label>'+esc(labels.first)+'<select name="first'+i+'">'+options(items,choice.first,slotLabel)+'</select></label>'+
+        '<label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(items,choice.second,slotLabel)+'</select></label>'+
+        '<label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label></fieldset>';
+    }).join('');
+    const concerts=activeRows(d,'concerts').map(x=>'<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).includes(x.id)?' checked':'')+'><span>'+esc([x.artist,x.date,x.start].filter(Boolean).join(' · '))+'</span></label>').join('');
+    const contacts=activeRows(d,'people').filter(q=>q.id!==p.id&&q.role!=='referent'&&q.canBePartner!==false&&!['Absent','Désisté','Inactif'].includes(q.status)).map(q=>'<label class="check"><input type="checkbox" name="partner" value="'+esc(q.id)+'" '+((old.partners||[]).includes(q.id)?'checked':'')+'><span>'+esc([q.firstName,q.lastName].filter(Boolean).join(' '))+'</span></label>').join('');
+    const admin=!preview&&state.role==='admin';
+    host.innerHTML='<form id="volunteerForm" class="form-grid"><h2 class="full">'+esc(labels.title)+'</h2>'+
+      (admin?'<p class="full"><strong>'+esc(personLabel(p.id))+'</strong> · '+(old.id?'Correction de la réponse':'Saisie pour ce bénévole')+'</p>':'')+
+      (rows||'<p class="full">Aucun créneau disponible pour cette personne.</p>')+
+      '<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+(concerts||'<p>Aucun concert proposé.</p>')+'</fieldset>'+
+      '<fieldset class="full"><legend>'+esc(labels.partners)+'</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label>'+
+      '<p>Tu peux choisir jusqu’à deux bénévoles.</p><div class="runner-partners">'+contacts+'</div><p>Nous tiendrons compte de ton souhait dans la mesure du possible.</p></fieldset>'+
+      '<label class="full" data-final-note>'+esc(labels.note)+'<textarea name="note">'+esc(formNote(old))+'</textarea></label>'+
+      '<button class="button primary" type="submit" '+(rows?'':'disabled')+'>'+(admin?'Enregistrer la réponse':'Envoyer ma réponse')+'</button></form>';
+    const f=host.querySelector('form');
+    function limited(sel,limit){
+      const fields=[...f.querySelectorAll(sel)];
+      const update=()=>{const full=fields.filter(x=>x.checked).length>=limit;fields.forEach(x=>x.disabled=full&&!x.checked);};
+      f.addEventListener('change',update);update();
     }
-    var labels=formQuestionLabels();
-    c.innerHTML=(state.role==='admin'?uxButton('‹ Formulaire','forms'):'')+(!navigator.onLine?'<p class="notice">Ce formulaire se transmet en ligne avant le festival. Reconnecte-toi pour envoyer ta réponse.</p>':'')+'<form id="volunteerForm" class="form-grid"><h2 class="full">Mes disponibilités</h2>'+dates.map(function(date,i){var choice=(old.choices||[]).find(function(c){return c.date===date;})||{}, rows=slots.filter(function(s){return s.date===date;});return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend><label>'+esc(labels.first)+'<select name="first'+i+'">'+options(rows,choice.first,function(s){return s.name;})+'</select></label><label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(rows,choice.second,function(s){return s.name;})+'</select></label><label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label></fieldset>';}).join('')+'<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+activeRows(d,'concerts').map(function(x){return '<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).indexOf(x.id)>=0?' checked':'')+'><span>'+esc([x.artist, x.date, x.start].filter(Boolean).join(' · '))+'</span></label>';}).join('')+'</fieldset><label class="full" data-final-note>Un petit mot à nous laisser ?<textarea name="note">'+esc(formNote(old))+'</textarea></label><button class="button primary">Envoyer ma réponse</button></form>';wireManagement();
-    const box=document.createElement('fieldset');box.className='full';box.innerHTML='<legend>Tu souhaites travailler avec un autre bénévole ?</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label><div class="runner-partners">'+activeRows(d,'people').filter(q=>q.id!==p.id&&q.role!=='referent'&&q.canBePartner!==false&&!['Absent','Désisté','Inactif'].includes(q.status)).map(q=>'<label class="check"><input type="checkbox" name="partner" value="'+esc(q.id)+'" '+((old.partners||[]).includes(q.id)?'checked':'')+'><span>'+esc([q.firstName,q.lastName].filter(Boolean).join(' '))+'</span></label>').join('')+'</div><p>Nous tiendrons compte de ton souhait dans la mesure du possible.</p>';
-    const partners=Array.from(box.querySelectorAll('input[name=partner]'));
-    const limitPartners=()=>{const full=partners.filter(el=>el.checked).length>=2;partners.forEach(el=>{el.disabled=full&&!el.checked;});};
-    box.querySelector('.runner-partners').insertAdjacentHTML('beforebegin','<p>Tu peux choisir jusqu’à deux bénévoles.</p>');
-    box.addEventListener('change',limitPartners);limitPartners();
-    $('#volunteerForm [data-final-note]').before(box);box.querySelector('[data-partner-search]').oninput=e=>{const q=e.target.value.toLocaleLowerCase('fr');box.querySelectorAll('.check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(q);});};
-    if(state.role==='benevole'&&d.config.formOpen&&!old.id&&navigator.onLine&&!state.startingForm){
+    limited('[name=partner]',2);limited('[name=favoriteConcert]',3);
+    f.querySelector('[data-partner-search]').oninput=e=>{
+      const text=e.target.value.toLocaleLowerCase('fr');
+      f.querySelectorAll('.runner-partners .check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(text);});
+    };
+    dates.forEach((date,i)=>{
+      const one=f.elements['work'+i],second=f.elements['second'+i];
+      one.onchange=()=>{second.disabled=one.checked;};one.onchange();
+    });
+    if(preview)f.onsubmit=e=>{e.preventDefault();host.closest('.modal').querySelector('[data-preview-feedback]').textContent='Essai uniquement. Aucune réponse enregistrée.';};
+  }
+  function previewQuestions(d,ps){
+    const labels={},inputs=[...$('#formSettings').querySelectorAll('[data-question]')];
+    for(const input of inputs){
+      if(!input.value.trim()){input.closest('details').open=true;input.focus();notice('Complète chaque intitulé avant l’aperçu.','error');return;}
+      labels[input.dataset.question]=input.value.trim();
+    }
+    const people=ps.length?ps:[{id:'',wednesday:true}];
+    adminModal('Aperçu bénévole','<div class="form-preview"><p data-preview-feedback role="status">Tu peux essayer le formulaire sans envoyer de réponse.</p>'+
+      (ps.length?'<label>Afficher comme<select id="previewFor">'+options(ps,$('#formPerson').value,x=>personLabel(x.id))+'</select></label>':'')+
+      '<div id="previewBody"></div></div>','Retour à l’édition',close=>close());
+    const select=$('#previewFor'),render=()=>fillQuestions($('#previewBody'),d,people.find(p=>p.id===select?.value)||people[0],{},labels,true);
+    if(select)select.onchange=render;
+    $('#uxCancel').hidden=true;render();
+  }
+  function renderVolunteerForm(c,d) {
+    const admin=state.role==='admin',p=(d.people||[]).find(p=>p.id===(admin&&state.editFormPerson||selfPersonId()));
+    const back='<button type="button" class="button secondary form-back" data-page="'+(admin?'forms':'home')+'">‹ Retour '+(admin?'aux formulaires':'à l’accueil')+'</button>';
+    const finish=()=>{c.insertAdjacentHTML('afterbegin',back);c.insertAdjacentHTML('beforeend',back);wireNav();};
+    if(!p||p.role==='referent'&&admin){c.innerHTML=empty('Formulaire personnel','Sélectionne un bénévole.');finish();return;}
+    const sent=submittedForm(d,p.id),old=sent||(d.forms||[]).find(f=>currentForm(f,d,p.id))||{};
+    if(!admin&&(sent||state.authRole!=='admin'&&d.config.formReceived||d.responseStats?.receivedIds?.includes(p.id))){
+      renderSubmittedForm(c,d,p,old);finish();return;
+    }
+    if(!admin&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');finish();return;}
+    fillQuestions(c,d,p,old,formQuestionLabels(),false);
+    if(!navigator.onLine)c.insertAdjacentHTML('afterbegin','<p class="notice">Reconnecte-toi pour enregistrer la réponse.</p>');
+    wireManagement();finish();
+    if(!admin&&!old.id&&navigator.onLine&&!state.startingForm){
       const token=String(d.config.year)+'/'+p.id;
       if(state.formStarted!==token){state.startingForm=true;Transport.mutate('formStart',{personId:p.id}).then(()=>{state.formStarted=token;}).catch(()=>{}).finally(()=>{state.startingForm=false;});}
     }
-    if(state.role==='benevole'&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');}
   }
   function wireManagement() {
     function clicks(selector, fn) {Array.prototype.forEach.call(document.querySelectorAll(selector),function(b){b.onclick=function(){return fn(b);};});}
@@ -2556,15 +2618,6 @@
     var dialog=root.querySelector('.modal');dialog.focus();
     dialog.onkeydown=function(e){if(e.key==='Escape'){e.stopPropagation();close();}if(e.key==='Tab'){var els=Array.from(dialog.querySelectorAll('button,input,select,textarea,a[href]')).filter(function(x){return !x.disabled;});var first=els[0],last=els[els.length-1];if(e.shiftKey&&(document.activeElement===first||document.activeElement===dialog)){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};
     if(confirmLabel)$('#uxConfirm').onclick=function(){onConfirm(close,this);};
-  }
-  function questionsPreview(d,p){
-    var slots=activeRows(d,'shifts').filter(function(s){return !s.brunch&&(s.day!=='mercredi'||p.wednesday);}),days=Array.from(new Set(slots.map(function(s){return s.date;}))).sort();
-    return '<p>Questions de l’application pour <b>'+esc([p.firstName,p.lastName].filter(Boolean).join(' ')||'un bénévole')+'</b>. Le mercredi dépend de sa fiche. Aperçu sans enregistrement.</p>'+days.map(function(date){var rows=slots.filter(function(s){return s.date===date;}).sort(function(a,b){return simShiftOrder(a)-simShiftOrder(b);});return '<fieldset><legend>'+esc(friendlyDay(date))+'</legend><p><b>Premier choix</b> et <b>Second choix</b></p><ul>'+rows.map(function(s){return '<li>'+esc(s.id+' · '+s.start+'–'+s.end)+'</li>';}).join('')+'</ul><p>☐ Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix</p></fieldset>';}).join('')+'<h3>Concerts souhaités (3 maximum)</h3><ul>'+activeRows(d,'concerts').map(function(x){return '<li>'+esc([x.artist, friendlyDay(x.date), x.start].filter(Boolean).join(' · '))+'</li>';}).join('')+'</ul><p>Tu souhaites travailler avec un autre bénévole ?</p><p>Un petit mot à nous laisser ?</p>';
-  }
-  function addFormPreviews(c,d){
-    var box=document.createElement('article');box.className='card';
-    var ps=AdminUX.people(d).filter(p=>p.role!=='referent');box.innerHTML='<h2>1. Vérifier les questions et le mail</h2><label for="previewPerson">Voir l’exemple pour</label><select id="previewPerson">'+options(ps,'',function(p){return [p.firstName,p.lastName].join(' ');})+'</select><details><summary>Questions du formulaire</summary><div id="questionsPreview"></div></details><details><summary>Mail d’accompagnement</summary><p><b>Objet : Beauregard — formulaire ouvert</b></p><pre class="mail-preview" id="formMailPreview"></pre><p class="muted">Le message définitif utilise les paramètres de l’édition.</p><p>Chaque bénévole peut obtenir son code depuis la page de connexion.</p></details>';
-    c.prepend(box);function update(){var p=ps.find(function(p){return p.id===$('#previewPerson').value;})||{firstName:'{Prénom}'};$('#questionsPreview').innerHTML=questionsPreview(d,p);$('#formMailPreview').textContent=AdminUX.formMail(d.config||{},p);}$('#previewPerson').onchange=update;update();
   }
   function currentForm(f,d,id){return !f.deleted && f.personId===id && (!f.edition||String(f.edition)===String(d.config.year));}
   function formPending(){

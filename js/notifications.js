@@ -1,4 +1,4 @@
-/* Notifications Web Push — un seul réglage par téléphone et par session Runner. */
+/* Notifications Web Push — une seule invitation par installation. */
 const RunnerAlerts=(()=>{
   'use strict';
   const labels={
@@ -17,19 +17,64 @@ const RunnerAlerts=(()=>{
   dialog.querySelector('.ra-close').onclick=()=>dialog.close();
   const body=dialog.querySelector('#ra-body'),feedback=dialog.querySelector('#ra-feedback');
   let context=null,sequence=0;
+  // L’invitation est unique sur cette installation. Les choix restent propres au titulaire.
+  const intro='runner-notifications-phone-v59';
   const marker='runner-notifications-v55';
-  const subscribed=()=>{try{return localStorage.getItem(marker)||''}catch(_){return ''}};
-  function remember(enabled){
-    try{if(enabled)localStorage.setItem(marker,Transport.session().expires);else localStorage.removeItem(marker)}catch(_){}
+  const prefKey=id=>'runner-device-prefs-v59:'+id;
+  const get=key=>{try{return localStorage.getItem(key)||''}catch(_){return ''}};
+  const set=(key,v)=>{try{if(v)localStorage.setItem(key,v);else localStorage.removeItem(key)}catch(_){}};
+  const subscribed=()=>get(marker);
+  function hasSeen(id){
+    if(get(intro)||get('runner-alerts-intro-v1:'+id)||subscribed()||window.Notification?.permission==='denied')return true;
+    try{for(let i=0;i<localStorage.length;i++)if(localStorage.key(i)?.startsWith('runner-alerts-intro-v1:'))return true;}catch(_){}
+    return false;
+  }
+  function remember(enabled,prefs){
+    if(!context)return;
+    set(marker,enabled?context.expires:'');
+    if(enabled&&prefs&&context.userId)set(prefKey(context.userId),JSON.stringify(prefs));
     button.classList.toggle('ra-on',enabled);
   }
-  function show(role,test,openFleet){
+  function show(role,test,openFleet,userId){
     button.hidden=test||!['admin','referent','benevole'].includes(role);
     const expires=Transport.session?.()?.expires;
     if(button.hidden){context=null;if(dialog.open)dialog.close();return;}
-    context={role,openFleet,expires};
+    context={role,openFleet,expires,userId};
     button.classList.toggle('ra-on',!!expires&&subscribed()===expires&&window.Notification?.permission==='granted');
+    if(expires&&userId)restore(context);
   }
+  let pendingRestore='',restored='',releaseDone=Promise.resolve();
+  async function restore(owner){
+    const prefs=get(prefKey(owner.userId));
+    const key=owner.userId+'|'+owner.expires;
+    if(!prefs&&subscribed()!==owner.expires||!navigator.onLine||!window.isSecureContext||window.Notification?.permission!=='granted'||pendingRestore===key||restored===key)return;
+    const valid=()=>owner.expires===context?.expires&&owner.userId===context?.userId&&Transport.session()?.expires===owner.expires&&!dialog.open;
+    pendingRestore=key;
+    try{
+      await releaseDone;if(!valid())return;
+      const manager=await managerPhone();let sub=await manager.getSubscription();
+      if(!valid())return;
+      let info=await api('status',{endpoint:sub?.endpoint||''});
+      if(!valid())return;
+      if(!info.enabled&&prefs){
+        const previous=JSON.parse(prefs);
+        const permitted=Object.fromEntries(Object.keys(info.prefs).map(k=>[k,previous[k]===true]));
+        if(!Object.values(permitted).some(Boolean))return;
+        if(!sub)sub=await subscribe(manager,info,null);
+        if(!valid()||get(prefKey(owner.userId))!==prefs)return;
+        info=await api('enable',{subscription:sub.toJSON(),prefs:permitted});
+      }
+      if(valid()&&info.enabled&&sub){remember(true,info.prefs);restored=key;}
+    }catch(_){/* Hors connexion, réessayer à la prochaine ouverture ou avec la cloche. */}
+    finally{if(pendingRestore===key)pendingRestore='';}
+  }
+  async function subscribe(manager,info,sub){
+    const raw=atob(info.publicKey.replace(/-/g,'+').replace(/_/g,'/'));
+    const key=Uint8Array.from(raw,x=>x.charCodeAt(0)),old=sub?.options?.applicationServerKey;
+    if(old&&String(new Uint8Array(old))!==String(key)){await sub.unsubscribe();sub=null;}
+    return sub||await manager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+  }
+  window.addEventListener('online',()=>{if(context?.userId)restore(context);});
   const managerPhone=async()=>{
     const reg=await navigator.serviceWorker.getRegistration();
     if(!reg?.active||!reg.pushManager)throw Error('Ferme puis rouvre Runner pour terminer la mise à jour.');
@@ -43,7 +88,7 @@ const RunnerAlerts=(()=>{
     }
   }
   function end(){
-    if(dialog.open)dialog.close();context=null;sequence++;release();
+    if(dialog.open)dialog.close();sequence++;restored='';releaseDone=release();context=null;
   }
   const iOS=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
   const api=(command,data={})=>Transport.call('runnerPush',{command,...data},{timeout:32000});
@@ -75,15 +120,15 @@ const RunnerAlerts=(()=>{
         if(!valid())return;
         const denied=Notification.permission==='denied';
         const enabled=info.enabled&&!!sub&&Notification.permission==='granted';
-        remember(enabled);
+        remember(enabled,info.prefs);
         const keys=Object.keys(labels).filter(k=>Object.hasOwn(info.prefs,k));
         const count=info.blocked;
         body.innerHTML=`${fleet&&info.manager?`<section class="ra-fleet"><strong>${Number.isInteger(count)?count===0?'Plus aucun véhicule bloqué':count+' véhicule'+(count>1?'s bloqués':' bloqué'):'État du parc indisponible'}</strong>
-         ${info.admin?'<button data-cmd="fleet">Ouvrir le parc</button>':count?'<p>Préviens l’admin Véhicules pour le déblocage.</p>':''}</section>`:''}
+         ${info.manager?'<button data-cmd="fleet">Ouvrir Réception véhicules</button>':''}</section>`:''}
          <p class="ra-state ${enabled?'active':''}">${denied?'Autorisations bloquées':enabled?'Notifications activées':'Notifications désactivées'}</p>
          ${denied?'<p>Autorise les notifications de Runner dans les réglages de ton appareil ou du navigateur, puis rouvre ce panneau.</p>':`<fieldset><legend>Mes alertes</legend>${keys.map(k=>`<label>
            <span>${labels[k][0]}<small>${labels[k][1]}</small></span><input type="checkbox" name="${k}" ${info.prefs[k]?'checked':''}></label>`).join('')}</fieldset>
-         <p class="ra-privacy">Les alertes sont liées à ta session. Aucun nom, code ou numéro de plaque sur l’écran verrouillé.</p>
+         <p class="ra-privacy">Tes choix restent sur cet appareil. La déconnexion suspend tes alertes. Aucun nom, code ou numéro de plaque sur l’écran verrouillé.</p>
          <button data-cmd="save" ${enabled?'hidden':''}>${enabled?'Enregistrer mes choix':'Activer les notifications'}</button>
          ${enabled?'<button data-cmd="test" class="ra-outline">Tester sur cet appareil</button>':''}`}
          ${info.enabled||denied&&sub?'<button data-cmd="off" class="ra-off">Désactiver sur cet appareil</button>':''}`;
@@ -106,11 +151,7 @@ const RunnerAlerts=(()=>{
             if(!valid())return;
             if(permission!=='granted'){paint();message('Aucune notification activée.',true);return}
             message('Enregistrement…');
-            const raw=atob(info.publicKey.replace(/-/g,'+').replace(/_/g,'/'));
-            const key=Uint8Array.from(raw,x=>x.charCodeAt(0));
-            const old=sub?.options?.applicationServerKey;
-            if(old&&String(new Uint8Array(old))!==String(key)){await sub.unsubscribe();sub=null;}
-            sub=sub||await manager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+            sub=await subscribe(manager,info,sub);
             if(!valid())return;
             info=await api('enable',{subscription:sub.toJSON(),prefs});
             if(!valid())return;
@@ -121,6 +162,7 @@ const RunnerAlerts=(()=>{
           }else if(cmd==='off'){
             message('Désactivation…');await api('disable');
             if(!valid())return;
+            set(prefKey(owner.userId),'');
             if(sub)await sub.unsubscribe().catch(()=>{});
             sub=null;info.enabled=false;paint();message('Les envois sont arrêtés sur cet appareil.');
           }
@@ -135,9 +177,8 @@ const RunnerAlerts=(()=>{
   const offered=new Set();
   function welcome(userId){
     if(!userId||!context||button.hidden||dialog.open||!context.expires)return;
-    const key='runner-alerts-intro-v1:'+userId;
-    if(offered.has(key)||subscribed()===context.expires)return;
-    try{if(localStorage.getItem(key)==='seen')return}catch(_){}
+    const key=intro;
+    if(offered.has(key)||hasSeen(userId)){set(intro,'seen');return;}
     if(document.querySelector('dialog[open],#modalRoot [role=dialog]'))return;
     const owner=context;
     const categories=owner.role==='admin'?'les messages importants et les contrôles de véhicules bloqués':
