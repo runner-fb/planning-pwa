@@ -38,6 +38,7 @@
           resolve(out && out.result !== undefined ? out.result : out);
         };
         t.onerror = function () { reject(t.error); };
+        t.onabort = function () { reject(t.error || Error("Enregistrement local interrompu.")); };
       });
     });
   }
@@ -63,6 +64,7 @@
   function enqueue(action) {
     lastEnqueuedAt=Math.max(Date.now(),lastEnqueuedAt+1);
     var a = author();
+    if (!a.id) return Promise.reject(Error("Session indisponible. Reconnecte-toi avant d’enregistrer."));
     var row = {
       id: action.opId || uuid(),
       collection: String(action.collection || ""),
@@ -116,13 +118,22 @@
 
   /* Envoi vers le serveur. Un conflit renvoyé par le serveur n'est jamais
    * résolu ici : il est conservé pour arbitrage humain (point 62). */
-  function flush() {
+  function flush(options = {}) {
     if (!navigator.onLine) return Promise.resolve({ sent: 0, remaining: 0 });
     if (flush.running) return flush.running;
-
-    flush.running = list()
+    // Deux onglets d'un même navigateur partagent cette base. Relire la
+    // file seulement une fois le verrou obtenu, avec les droits de cet onglet.
+    const me=author();
+    const work=()=>drain(me, options);
+    const job=navigator.locks?.request
+      ? navigator.locks.request("runner-sync-v1",work) : work();
+    flush.running=job.finally(()=>{flush.running=null;});
+    return flush.running;
+  }
+  function drain(me,options) {
+    return list()
       .then(function (rows) {
-        var me = author();
+        if(!me.id || options.signal?.aborted || (options.authorId && me.id!==options.authorId))return {sent:0,remaining:0};
         var pending = rows.filter(function (r) { return r.state === "pending" && r.authorId === me.id; }).sort(function(a,b){return a.at.localeCompare(b.at);});
         if (!pending.length) return count().then(function (n) { return { sent: 0, remaining: n }; });
 
@@ -131,20 +142,22 @@
 
         pending.forEach(function (row) {
           chain = chain.then(function () {
-            if(stopped||!navigator.onLine||author().id!==me.id)return;
+            if(stopped||!navigator.onLine||options.signal?.aborted||author().id!==me.id)return;
+            const http={signal:options.signal,queued:true,retries:0,
+              timeout:row.tries>=2?40000:row.tries?24000:12000};
             var call;
             if (row.action === "remove") {
-              call = Transport.mutate("remove", row.payload || { collection: row.collection, id: row.entityId }, row.id);
+              call = Transport.mutate("remove", row.payload || { collection: row.collection, id: row.entityId }, row.id, http);
             } else if (row.collection) {
               call = Transport.save(
                 row.collection,
                 row.value || {},
                 row.baseVersion,
                 row.baseRow,
-                row.id
+                row.id, http
               );
             } else {
-              call = Transport.mutate(row.action, row.payload || {}, row.id);
+              call = Transport.mutate(row.action, row.payload || {}, row.id, http);
             }
 
             return call
@@ -156,31 +169,30 @@
                 }
                 if(row.action==='runnerRelief'&&out&&out.rows)root.dispatchEvent(new CustomEvent('runner-relief-sent',{detail:{authorId:row.authorId,rows:out.rows}}));
                 sent++;
+                // Garder l'effet local jusqu'au prochain instantané enregistré.
+                // Si seule sa lecture échoue, l'écriture ne doit pas repartir.
+                if(options.keepReceipts){
+                  row.state='received';row.error='';
+                  return update(row);
+                }
                 return remove(row.id);
-              })
-              .catch(function (e) {
+              },function (e) {
+                if(options.signal?.aborted){stopped=true;return;}
                 row.tries = (row.tries || 0) + 1;
                 row.error = String((e && e.message) || e);
-                /* Après trois essais, l'action reste visible et bloquée au lieu
-                 * de disparaître en silence. */
+                // Les refus métier restent visibles sans renvoi automatique.
                 stopped=true;
                 networkError=e.name==='TypeError'||e.name==='AbortError'||/ne répond pas|HTTP_(408|429|5\d\d)|Failed to fetch/.test(row.error);
                 if (!networkError) row.state = /conflit|conflict/i.test(row.error)?'conflict':'blocked';
                 return update(row);
-              });
+              }).then(()=>options.progress?.());
           });
         });
 
         return chain.then(function () {
           return count().then(function (n) { return { sent: sent, remaining: n, networkError: networkError }; });
         });
-      })
-      .then(
-        function (v) { flush.running = null; return v; },
-        function (e) { flush.running = null; throw e; }
-      );
-
-    return flush.running;
+      });
   }
 
   root.Queue = {
@@ -188,6 +200,11 @@
     list: list,
     count: count,
     remove: remove,
+    // Seulement les reçus observés AVANT la lecture du serveur.
+    forgetReceipts: function(ids) {
+      if(!ids.length)return Promise.resolve();
+      return tx('readwrite',function(store){ids.forEach(id=>store.delete(id));});
+    },
     clear: clear,
     retryBlocked: function () {
       var me = author();
