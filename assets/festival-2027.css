@@ -1,0 +1,126 @@
+/* Beauregard 2027 · éléments graphiques communs aux deux applications.
+   Police distribuée localement sous licence SIL OFL (roboto-condensed-OFL.txt). */
+@font-face {
+  font-family: "Roboto Condensed";
+  src: url("./roboto-condensed-800.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+}
+
+:root {
+  --fb-ink: #000014;
+  --fb-cyan: #99ffff;
+  --fb-lemon: #ffff99;
+  --fb-pink: #ffc2e4;
+  --fb-mint: #33ff99;
+  --fb-coral: #ff6666;
+  --fb-sub: #48485c;
+  --fb-line: #c9c9d4;
+  --fb-title: "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  --fb-ribbon: linear-gradient(90deg, var(--fb-ink), var(--fb-coral) 17%, var(--fb-lemon) 34%,
+                 #fff 50%, var(--fb-cyan) 66%, var(--fb-pink) 83%, var(--fb-ink));
+  --fb-header: linear-gradient(180deg,#efffff, var(--fb-cyan));
+  --fb-paper: linear-gradient(180deg, #fff5fb 0, #fff 38rem, #efffff 70rem) no-repeat, #efffff;
+  --fb-shadow: 0 3px 0 rgb(0 0 20 / 6%);
+  --fb-corner: 5px;
+  --fb-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 118 100' preserveAspectRatio='none'%3E%3Cpath d='M9 100 13 96 9 92 14 89 10 84 15 81 12 77 17 74 14 69 19 67 17 62 22 60 20 55 25 53 24 48 29 47 28 41 34 41 33 35 39 35 38 29 44 30 44 24 50 25 50 19 56 20 57 15 62 16 64 11 69 13 71 8 76 10 78 5 83 8 86 3 90 6 93 1 98 5 101 0 105 4 109 0V100Z'/%3E%3C/svg%3E");
+  --fb-four: var(--fb-mark) 0 0 / 25% 100% repeat-x;
+  --ink: var(--fb-ink);
+  --line: var(--fb-line);
+  --aqua: var(--fb-cyan);
+  --coral: var(--fb-coral);
+  --yellow: var(--fb-lemon);
+}
+
+body { background:var(--fb-paper); color:var(--fb-ink); }
+body :is(h1,h2,.eyebrow,.boot-title), .login-brand, .brand-lockup b {
+  font-family:var(--fb-title);
+  font-weight:800;
+  text-transform:uppercase;
+  letter-spacing:-.015em;
+  line-height:1.08;
+}
+body .eyebrow { letter-spacing:.12em; }
+body .muted { color:var(--fb-sub); }
+body .card, body .login-card, .reception-step {
+  border-radius:var(--fb-corner);
+  box-shadow:var(--fb-shadow);
+  border-color:var(--fb-line);
+}
+body :is(input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=color]),textarea,select):not([aria-invalid=true]) {
+  border-color:#85859a;
+  border-radius:var(--fb-corner);
+  color:var(--fb-ink);
+}
+body :is(input,textarea)::placeholder { color:#606077; opacity:1; }
+input[type=checkbox],input[type=radio],progress { accent-color:var(--fb-ink); }
+body :is(button,.button) { border-radius:var(--fb-corner); }
+body :is(a,button,summary,input,select,textarea):focus-visible {
+  outline:3px solid #363699;
+  outline-offset:2px;
+}
+
+/* Signature sur quatre quarts de cercle, commune à tous les bandeaux. */
+.login-brand > :last-child::after, .volunteer-brand > :last-child::after, #brand > :last-child::after {
+  content:"";
+  display:block;
+  width:3.1em;
+  height:.55em;
+  max-width:100%;
+  margin-top:.22em;
+  background:var(--fb-ink);
+  -webkit-mask:var(--fb-four);
+  mask:var(--fb-four);
+  pointer-events:none;
+}
+body.runner-header .topbar, body > header:not(.reception-header) {
+  color:var(--fb-ink);
+  background:var(--fb-header);
+  border-bottom:3px solid var(--fb-ink);
+}
+#mobileNav, #reception-tabs {
+  background:var(--fb-ribbon) top center/100% 3px no-repeat var(--fb-ink);
+  border-top:2px solid var(--fb-ink);
+  box-shadow:0 -4px 14px rgb(0 0 20 / 8%);
+}
+#mobileNav button, #reception-tabs button {
+  color:#fff;
+  border-radius:3px;
+  background:transparent;
+}
+#mobileNav button.active, #reception-tabs button[aria-current=page] {
+  background:var(--fb-lemon);
+  color:var(--fb-ink);
+}
+:is(#mobileNav,#reception-tabs) button:focus-visible,
+.side-rail button:focus-visible { outline:2px solid var(--fb-coral); outline-offset:-2px; }
+
+@media (hover:hover) {
+  :is(#mobileNav,#reception-tabs) button:enabled:not(.active,[aria-current=page]):hover,
+  .side-rail .nav-link:not(.active):hover { color:var(--fb-ink); background:var(--fb-cyan); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes fb-reveal {
+    from { opacity:.2; clip-path:inset(0 100% 0 0); }
+    to { opacity:1; clip-path:inset(0); }
+  }
+  @keyframes fb-panel {
+    from { opacity:.65; translate:0 9px; }
+    to { opacity:1; translate:0 0; }
+  }
+  .login-brand > :last-child::after, .volunteer-brand > :last-child::after, #brand > :last-child::after {
+    animation:fb-reveal .48s cubic-bezier(.2,.8,.2,1);
+  }
+  dialog:is(.runner-sheet,#runnerAlerts,#navDrawer,.va-modal)[open], #modalRoot .modal {
+    animation:fb-panel .18s ease-out;
+  }
+  :is(#mobileNav,#reception-tabs,#desktopNav) button, .button, .br-reception, .va-start button {
+    transition:background-color .15s, color .15s, scale .12s, box-shadow .15s;
+  }
+  :is(#mobileNav,#reception-tabs,#desktopNav) button:enabled:active,
+  .button:active, .br-reception:enabled:active, .va-start button:enabled:active { scale:.97; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; }
+}

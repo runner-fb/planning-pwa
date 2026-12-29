@@ -1,0 +1,300 @@
+/* Runner Fb27 · habillage écran. Les impressions conservent le thème de base. */
+:root {
+  --primary:var(--fb-ink);
+  --secondary:var(--fb-ink);
+  --accent:var(--fb-coral);
+  --green:var(--fb-mint);
+  --forest:var(--fb-ink);
+  --forest-deep:var(--fb-ink);
+  --text:var(--fb-ink);
+  --muted:var(--fb-sub);
+  --border:var(--fb-line);
+  --soft:#edfafa;
+  --line-dark:#85859a;
+  --canvas:#fff9fc;
+  --background:#fff9fc;
+  --radius:var(--fb-corner);
+  --radius-lg:var(--fb-corner);
+  --shadow:var(--fb-shadow);
+}
+
+/* Entrée façon affiche, logo existant dans tous les formats. */
+.login-screen, .boot-screen {
+  position:relative;
+  isolation:isolate;
+  background:linear-gradient(to bottom,#edffff, var(--fb-cyan) 18%,#fff 51%, #fff6fb 70%,var(--fb-pink));
+}
+.login-screen::before, .boot-screen::before {
+  content:"";
+  position:absolute;
+  z-index:-1;
+  inset:0;
+  background:linear-gradient(112deg,#fff8,transparent 58%,#fff8);
+  -webkit-mask:var(--fb-mark) 0 0 / clamp(100px,18vw,220px) clamp(85px,15.25vw,186px) repeat;
+  mask:var(--fb-mark) 0 0 / clamp(100px,18vw,220px) clamp(85px,15.25vw,186px) repeat;
+  pointer-events:none;
+}
+.login-screen {
+  gap:16px;
+  padding:clamp(16px,4vh,42px) clamp(14px,4.5vw,36px);
+  align-content:center;
+  grid-template-columns:minmax(0,460px);
+  justify-content:center;
+}
+.login-brand { font-size:clamp(21px,5.9vw,31px); gap:14px; letter-spacing:-.02em; }
+.login-brand .brand-mark { flex:none; width:clamp(64px,18vw,84px); height:auto; aspect-ratio:1; }
+.login-brand > :last-child::after { width:3.6em; height:.66em; background:var(--fb-coral); }
+.login-card, .boot-card {
+  background:#fff;
+  padding:clamp(17px,5vw,28px);
+  border:1px solid var(--fb-ink);
+  box-shadow:4px 4px 0 var(--fb-ink);
+}
+#loginScreen .login-card { border-color:var(--fb-ink); box-shadow:4px 4px 0 var(--fb-ink); }
+.login-card h1, .vehicle-access h2, .boot-title {
+  font:800 clamp(32px,9vw,44px)/1.04 var(--fb-title);
+  margin:0;
+  padding:3px 8px;
+  letter-spacing:-.025em;
+  background:linear-gradient(95deg,var(--fb-pink),#fff 92%);
+}
+#loginScreen .login-card p:not(.form-error) { margin:10px 0; font-size:.96rem; line-height:1.4; }
+#loginScreen .check {
+  margin:6px 0 0;
+  padding:10px 0;
+  border:0;
+  color:var(--fb-sub);
+  font-weight:550;
+  font-size:.88rem;
+}
+#loginScreen .button {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  margin-top:6px;
+  min-height:48px;
+  border:1px solid var(--fb-ink);
+  color:var(--fb-lemon);
+  background:var(--fb-ink);
+  font:800 1.15rem/1.12 var(--fb-title);
+  text-transform:uppercase;
+  letter-spacing:.015em;
+  padding:10px;
+}
+#loginScreen .vehicle-access h2 { font-size:1.5rem; background:linear-gradient(90deg,var(--fb-cyan),#fff); }
+#loginScreen .vehicle-access .button { background:var(--fb-lemon); color:var(--fb-ink); font-size:1.03rem; }
+#runnerForgot { display:block; min-height:44px; margin:9px auto 0; line-height:1.4; text-decoration:underline; text-underline-offset:3px; }
+#loginError:empty { margin:0; min-height:0; }
+.boot-card { padding:24px; border-radius:var(--fb-corner); }
+.boot-title { font-size:1.5rem; }
+.boot-track { background:#eeeef5; }
+.boot-track i { background:var(--fb-ink); }
+.spinner { border-color:var(--fb-cyan); border-top-color:var(--fb-ink); }
+@media (min-width:920px) {
+  .login-screen { grid-template-columns:minmax(330px,470px) minmax(390px,460px); column-gap:clamp(36px,6vw,112px); }
+  .login-brand { grid-row:1 / 3; align-self:center; flex-direction:column; align-items:start; gap:25px; font-size:clamp(60px,6vw,80px); line-height:.94; }
+  .login-brand .brand-mark { width:144px; }
+  .login-brand > :last-child::after { width:2.7em; height:.5em; margin-top:.32em; }
+  .login-screen::after {
+    content:"";
+    position:absolute;
+    inset:0 auto 0 0;
+    width:24px;
+    background:linear-gradient(var(--fb-ink),var(--fb-pink),var(--fb-cyan),white,var(--fb-lemon),var(--fb-coral),var(--fb-ink)) center/5px 54% no-repeat var(--fb-ink);
+    pointer-events:none;
+  }
+}
+
+/* Bandeau, niveau d'accès et navigation. */
+body.runner-header .topbar .volunteer-brand { color:var(--fb-ink); font-family:var(--fb-title); font-weight:800; }
+body.runner-header .topbar .volunteer-brand b,
+body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand b {
+  font:800 clamp(14px,4.7vw,25px)/1.08 var(--fb-title);
+  text-transform:uppercase;
+  letter-spacing:-.015em;
+}
+body.runner-header .topbar .volunteer-brand small,
+body.runner-header .topbar:has(#alertBell:not([hidden])) .volunteer-brand small {
+  font:800 clamp(11px,3.55vw,17px)/1.1 var(--fb-title);
+  letter-spacing:.045em;
+  white-space:nowrap;
+}
+body.runner-header .topbar .volunteer-brand > span:last-child::after { margin-top:5px; height:9px; width:48px; }
+.topbar-user .icon-button, .topbar-user #userLabel { color:var(--fb-ink); }
+#alertBell.ra-on::after { background:var(--fb-mint); border-color:var(--fb-ink); }
+#identityExtras.referent-reception, .br-admin #identityExtras { background:white; border-bottom-color:var(--fb-line); }
+#identityExtras.referent-reception small { color:var(--fb-ink); font:800 .86rem var(--fb-title); text-transform:uppercase; }
+#identityExtras.referent-reception .br-reception, .br-admin #identityExtras .br-reception {
+  background:var(--fb-lemon);
+  color:var(--fb-ink);
+  border-radius:var(--fb-corner);
+  border:1px solid var(--fb-ink);
+  font:800 clamp(14px,3.85vw,17px)/1.1 var(--fb-title);
+  text-transform:uppercase;
+  letter-spacing:.005em;
+}
+.br-admin #identityExtras .view-switch, .runner-plan > nav.toolbar, .rp-head .rp-toggle {
+  background:#f0f0f6;
+  border-radius:var(--fb-corner);
+}
+.br-admin #identityExtras .view-switch button, .runner-plan > nav.toolbar button.button, .rp-head .rp-toggle button {
+  border-radius:3px;
+  color:var(--fb-sub);
+  font-weight:700;
+}
+.br-admin #identityExtras .view-switch button[aria-pressed=true],
+.runner-plan > nav.toolbar button.button[aria-pressed=true], .rp-head .rp-toggle button[aria-pressed=true] {
+  background:var(--fb-ink);
+  color:var(--fb-lemon);
+}
+#mobileSyncStatus:not([data-kind=bad],[data-kind=offline]) { color:var(--fb-sub); }
+#mobileSyncStatus #navMore { font:800 1.1rem var(--fb-title); text-transform:uppercase; color:var(--fb-ink); }
+#mobileSyncStatus #syncMobile { color:var(--fb-ink); }
+.volunteer-space #mobileNav { padding-block:5px calc(5px + env(safe-area-inset-bottom,0px)); }
+.side-rail {
+  background:linear-gradient(var(--fb-ink), var(--fb-coral), var(--fb-lemon),white,var(--fb-cyan),var(--fb-pink),var(--fb-ink)) right center/4px 85% no-repeat var(--fb-ink);
+  border-right:none;
+}
+.side-rail .brand-lockup b { font-size:1.4rem; }
+.side-rail .brand-lockup small { opacity:1; color:var(--fb-pink); }
+.side-rail .desktop-nav .nav-group-label, .side-rail .edition-label { color:var(--fb-cyan); opacity:1; }
+@media (min-width:900px) {
+  .side-rail .desktop-nav .nav-group-label { padding-block:4px 2px; margin-top:7px; }
+  .side-rail .desktop-nav { scrollbar-width:thin; scrollbar-color:var(--fb-pink) var(--fb-ink); }
+}
+@media (min-width:900px) and (max-height:900px) and (pointer:fine) {
+  .side-rail { padding-block:14px; gap:9px; }
+  .side-rail .desktop-nav { gap:2px; }
+  .side-rail .desktop-nav .nav-link { min-height:38px; padding-block:7px; }
+}
+.side-rail .nav-link { border-radius:var(--fb-corner); }
+.side-rail .nav-link.active { background:var(--fb-lemon); color:var(--fb-ink); }
+.side-rail .side-bottom { border-top:1px solid #ffffff47; }
+#navDrawer { color:var(--fb-ink); background:#fff; border-radius:var(--fb-corner); }
+#navDrawer .nav-drawer-head { border-bottom:2px solid var(--fb-ink); }
+#navDrawer .nav-drawer-heading { color:var(--fb-ink); font:800 1.07rem var(--fb-title); text-transform:uppercase; background:linear-gradient(90deg,var(--fb-pink),white); padding:3px 6px; }
+#navDrawer .nav-drawer-link { color:var(--fb-ink); background:#f3f5f9; border-radius:3px; }
+#navDrawer .nav-drawer-link.active { color:var(--fb-lemon); background:var(--fb-ink); }
+
+/* Contenu et fiches. Ne jamais donner de couleur décorative aux états métier. */
+.card, .form-grid, .fleet-list .fleet-card, .runner-plan .br-plan-shift { border-radius:var(--fb-corner); }
+.page-content .card h2, .rp-head h2, .runner-sheet h2, #modalRoot .modal h2, #runnerAlerts h2 {
+  font:800 clamp(1.33rem,5.6vw,1.56rem)/1.12 var(--fb-title);
+  letter-spacing:-.01em;
+  color:var(--fb-ink);
+  overflow-wrap:anywhere;
+}
+.page-content > .card > h2:first-child, .runner-sheet h2:first-child, #modalRoot .modal h2:first-child {
+  padding:4px 8px;
+  background:linear-gradient(98deg,var(--section-accent,var(--fb-pink)),transparent min(96%,410px));
+}
+.page-content > .card:nth-child(even) { --section-accent:var(--fb-cyan); }
+.page-content > .card.br-actions, .page-content > .card:has(> .workflow-row) { --section-accent:var(--fb-lemon); }
+.page-content > .card:has(> .br-shift) { --section-accent:var(--fb-cyan); }
+.page-content > .card:has(> .br-countdown) { --section-accent:var(--fb-mint); }
+.notice, .form-grid label.check, body .button, .br-countdown, .car-action, .rp-people .rp-tile, .br-quick, .form-grid fieldset, .rp-search {
+  border-radius:var(--fb-corner);
+}
+body .button.primary, .br-countdown, .rp-letter, .fleet-card .vehicle-letter, .step-number {
+  background:var(--fb-ink);
+  color:#fff;
+  border-color:var(--fb-ink);
+}
+.br-countdown b, .fleet-card .vehicle-letter { color:var(--fb-lemon); }
+body .button.secondary { background:#e2ffff; color:var(--fb-ink); border-color:#84bcbc; }
+.br-actions button.button.secondary {
+  color:var(--fb-ink);
+  background:#fff;
+  border-color:var(--fb-ink);
+  text-align:left;
+  justify-content:space-between;
+  line-height:1.26;
+  padding:10px 12px;
+}
+.br-actions button.button.secondary::after {
+  content:"";
+  display:inline-block;
+  flex:none;
+  width:7px;
+  height:7px;
+  margin-right:4px;
+  border:solid currentColor;
+  border-width:2px 2px 0 0;
+  transform:rotate(45deg);
+}
+.br-actions p { color:var(--fb-sub); }
+.br-actions p:last-child { margin-bottom:0; }
+.br-me,.br-tag { color:var(--fb-ink); background:var(--fb-lemon); border-radius:3px; }
+.br-team,.br-schedule { border-radius:var(--fb-corner); background:#f4f6fa; }
+.br-shift > summary strong { font:800 1.38rem/1.1 var(--fb-title); font-variant-numeric:tabular-nums; }
+.br-shift > summary::after, .br-contact summary::after { border-color:var(--fb-ink); }
+.br-shift > summary small, .br-member small, .br-ticket small, .br-slot small { color:var(--fb-sub); }
+#pageContent .team-card .br-quick:enabled, #pageContent a.br-quick, .car-action:not(.car-fuel,.car-repair,.car-enable):enabled {
+  background:#edffff;
+  border-color:#adced3;
+  color:var(--fb-ink);
+}
+.car-action:is(.car-repair,.car-enable):enabled { background:var(--fb-mint); border-color:#54b381; color:var(--fb-ink); }
+#pageContent .team-card .person-main b { color:var(--fb-ink); }
+#pageContent .team-card .photo-avatar, .fleet-card .vehicle-letter, .car-status { border-radius:var(--fb-corner); }
+.runner-plan [data-body] > label:has([data-search]) { font-size:.88rem; font-weight:650; }
+.runner-plan input[data-search] {
+  display:block;
+  width:100%;
+  min-height:44px;
+  border:1px solid #85859a;
+  margin-top:5px;
+  font:inherit;
+  font-size:16px;
+  padding:6px 12px;
+}
+.runner-plan > p { font-size:.92rem; color:var(--fb-sub); margin:10px 0; }
+.runner-plan details.card[open] { border-color:var(--fb-ink); }
+.runner-plan .br-plan-shift summary::marker { color:var(--fb-ink); }
+.runner-plan .br-plan-shift summary { text-wrap:balance; font-variant-numeric:tabular-nums; }
+.runner-plan .br-plan-shift:has(.br-tag) { box-shadow:inset 4px 0 var(--fb-ink); }
+.runner-plan .br-plan-shift .me { background:var(--fb-lemon); color:var(--fb-ink); }
+.rp-head h2 { font-size:1.24rem; }
+.rp-head h2 span { color:var(--fb-ink); }
+.rp-people .rp-search:focus-within { outline:2px solid var(--fb-ink); }
+.rp-filters button { border-radius:var(--fb-corner); }
+.rp-filters button[aria-pressed=true] { border-color:var(--fb-ink); }
+.rp-set:not(.rp-set-issues) h3 { color:var(--fb-ink); }
+
+/* Fenêtres de l’application et accès direct à Réception véhicules. */
+dialog.runner-sheet, #runnerAlerts, #modalRoot .modal {
+  color:var(--fb-ink);
+  border:1px solid var(--fb-ink);
+  border-radius:var(--fb-corner);
+  box-shadow:0 10px 45px #00001422;
+}
+dialog.runner-sheet, #modalRoot .modal {
+  background:var(--fb-ribbon) top center/100% 5px no-repeat #fff;
+}
+dialog.runner-sheet::backdrop, #runnerAlerts::backdrop, #navDrawer::backdrop, .modal-backdrop { background:#000014a8; }
+#runnerAlerts header { background:var(--fb-header); border-bottom-color:var(--fb-ink); }
+#runnerAlerts button { border-radius:var(--fb-corner); }
+#runnerAlerts button:not(.ra-later,.ra-close,.ra-outline,.ra-off) { background:var(--fb-ink); border-color:var(--fb-ink); color:var(--fb-lemon); }
+#runnerAlerts :is(.ra-later,.ra-outline,.ra-close) { background:#fff; border-color:#85859a; color:var(--fb-ink); }
+#runnerAlerts .ra-privacy, #runnerAlerts small { color:var(--fb-sub); }
+#runnerAlerts input[type=checkbox] { accent-color:var(--fb-ink); }
+#runnerReception, .reception-page { background:var(--fb-paper); }
+#runnerReception > header, .reception-header { color:#fff; background:var(--fb-ink); }
+#runnerReception > header strong, .reception-header strong {
+  text-transform:uppercase;
+  font:800 clamp(14px,4.35vw,22px)/1.04 var(--fb-title);
+  text-align:center;
+}
+#runnerReception .br-back { background:var(--fb-cyan); color:var(--fb-ink); border-radius:var(--fb-corner); }
+#runnerReception > header small { background:var(--fb-lemon); color:var(--fb-ink); border-radius:3px; }
+.reception-page .reception-step { background:#fff; border-radius:var(--fb-corner); }
+.reception-page .reception-step h1 { padding:5px 8px; background:linear-gradient(90deg,var(--fb-pink),white); }
+@media (hover:hover) {
+  #loginScreen .button:enabled:hover, #loginScreen .vehicle-access .button:hover,
+  .button.primary:not(:disabled):hover, .br-actions button.button.secondary:enabled:hover {
+    color:var(--fb-ink);
+    background:var(--fb-mint);
+    border-color:var(--fb-ink);
+  }
+  #identityExtras .br-reception:enabled:hover { background:var(--fb-cyan); }
+}
