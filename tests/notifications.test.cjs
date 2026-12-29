@@ -124,6 +124,7 @@ test('Affichage discret, ouverture du bon écran et refus des liens fournis par 
    const [title,options]=display.pop();assert.ok(title);assert.equal(options.data.destination,dest);
    const mainIcon=JSON.parse(read('manifest.json')).icons.find(i=>i.sizes==='192x192'&&i.purpose==='any').src;
    assert.equal(options.icon,mainIcon);
+   assert.equal(options.badge,mainIcon.replace('icon-192.png','badge-navette-96.png'));
    assert.ok(!JSON.stringify(options).includes('NE_PAS_MONTRER'));
    calls.notificationclick({notification:{...options,close(){}},waitUntil});await done;
    assert.equal(opened.pop(),self.registration.scope+'#'+dest);
