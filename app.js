@@ -198,36 +198,50 @@
     if(type==='success')notice.t=setTimeout(function(){n.classList.add('hidden');},10000);
   }
 
+  function lastUpdate(){
+    if(!state.lastSyncAt)return 'Aucune synchronisation';
+    const at=new Date(state.lastSyncAt);
+    const time=at.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+    return at.toDateString()===new Date().toDateString()?time:
+      at.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'})+' à '+time;
+  }
+
   function syncBadge() {
-    var el = $("#connectionText");
+    const el = $('#connectionText');
     if (!el) return;
-    var text, kind;
-    if (!navigator.onLine) {
-      text = state.pending ? "Hors ligne · " + state.pending + " modification(s) en attente" : "Hors ligne · données disponibles";
-      kind = "offline";
-    } else if (state.syncing) {
-      text = "Synchronisation en cours · consultation disponible"; kind = "busy";
-    } else if (state.syncError) {
-      text = "Synchronisation échouée · " + state.syncError; kind = "bad";
-    } else if (state.pending) {
-      text = state.pending + " modification(s) en attente";
-      kind = "busy";
-    } else {
-      text = "Réseau disponible";
-      kind = "ok";
-    }
-    if(state.role){
-      text=!navigator.onLine?'Hors ligne':state.syncing?'↻ Synchronisation…':state.syncError?'⚠ Échec de synchronisation':state.lastSyncAt?'✓ Synchronisé · '+new Date(state.lastSyncAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'Synchronisation nécessaire';
-      if(state.pending)text+=' · '+state.pending+' envoi'+(state.pending>1?'s':'')+' en attente';
-    }else{
-      var pub=state.data&&AdminUX.latest(state.data);
-      text+=' · '+(pub?'Planning V'+pub.number:'Publication non renseignée')+' · Données V'+state.version;
-      text+=state.lastSyncAt?' · Synchro réussie le '+new Date(state.lastSyncAt).toLocaleString('fr-FR'):' · Synchronisation non vérifiée';
-    }
+    let text,kind;
+    if(!navigator.onLine){text='Hors ligne';kind='offline';}
+    else if(state.slow){text='Réseau lent';kind='offline';}
+    else if(state.syncing){text='↻ Synchronisation…';kind='busy';}
+    else if(state.syncError){text=state.networkIssue?'Réseau instable':'Échec de synchronisation';kind='bad';}
+    else if(state.blocked){text='Synchronisation incomplète';kind='bad';}
+    else if(state.received){text='Reçu · actualisation en attente';kind='busy';}
+    else if(state.pending){text='Sur ce téléphone';kind='busy';}
+    else {text=state.lastSyncAt?'✓ Synchronisé · '+lastUpdate():'Synchronisation nécessaire';kind='ok';}
+    if(state.retryablePending)text+=' · '+state.retryablePending+(state.retryablePending>1?' envois en attente':' envoi en attente');
+    if(state.blocked)text+=' · '+state.blocked+' à vérifier';
+    if((kind==='offline'||kind==='bad')&&!state.pending&&state.lastSyncAt)text+=' · '+lastUpdate();
     var detail=$('#volunteerSyncDetails');
-    if(!detail&&$('#mobileSyncStatus')){detail=document.createElement('button');detail.id='volunteerSyncDetails';detail.className='quiet-button';detail.textContent='Détails';detail.onclick=function(){if(state.page==='syncstatus')go(state.syncReturn||'home');else{state.syncReturn=state.page;go('syncstatus');}};$('#mobileSyncStatus').appendChild(detail);}
-    if(detail){detail.hidden=!(state.pending||state.syncError||state.page==='syncstatus');detail.textContent=state.page==='syncstatus'?'Fermer':'Détails';}
+    if(!detail&&$('#mobileSyncStatus')){detail=document.createElement('button');detail.id='volunteerSyncDetails';detail.className='quiet-button';detail.textContent='Détails';detail.onclick=function(){go('syncstatus');};$('#mobileSyncStatus').appendChild(detail);}
+    if(detail)detail.hidden=state.page==='syncstatus'||!(state.pending||state.received||state.syncError||state.slow||!navigator.onLine);
     if(state.testMode)text='Mode test · données locales · '+new Date(appNow()).toLocaleString('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    const info=$('#syncSummary');
+    if(info){
+      let detailText='Dernière synchronisation · '+lastUpdate();
+      if(!navigator.onLine)detailText+='\nHors ligne. La synchronisation reprendra avec le réseau, quand Runner sera ouvert.';
+      else if(state.slow||state.networkIssue)detailText+='\nRéseau instable. Tu peux continuer ici. Runner réessaie automatiquement.';
+      else if(state.syncError)detailText+='\n'+state.syncError;
+      else if(state.syncing)detailText+='\nSynchronisation en cours…';
+      if(state.retryablePending)detailText+='\nLes envois en attente sont enregistrés ici. Le serveur n’a pas encore confirmé leur réception.';
+      if(state.received)detailText+='\nLe serveur a reçu des actions. Cet appareil attend la mise à jour.';
+      info.textContent=detailText;
+      const btn=$('#syncChanges');
+      if(btn)btn.disabled=state.syncing;
+      const check=$('#checkRunnerUpdate');
+      if(check)check.disabled=!navigator.onLine;
+      const retry=$('#retryPending');
+      if(retry)retry.disabled=state.syncing||!navigator.onLine;
+    }
     el.textContent = text;
     var mobile=$("#mobileConnectionText");if(mobile)mobile.textContent=text;
     var status=$("#mobileSyncStatus");if(status)status.dataset.kind=kind;
@@ -241,16 +255,18 @@
       if(state.testMode)return 0;
       const authorId=state.user?.id,own=rows.filter(r=>r.authorId===authorId);
       const pending=RunnerTerrain.pending(own,authorId);
+      state.received=own.filter(r=>r.state==='received').length;
       state.retryablePending=own.filter(r=>r.state==='pending').length;
       state.blocked=own.filter(r=>r.state==='blocked'||r.state==='conflict').length;
       localTerrain=pending.changes;
       reliefPending=own.filter(r=>r.action==='runnerRelief');
       state.pendingTerrainAcks=pending.acks;state.pendingReads=pending.publications;state.pendingMessageReads=pending.reads;
       fleetPending={};
-      for(const row of own.filter(r=>r.state==='pending')){
+      for(const row of own.filter(r=>r.state==='pending'||r.state==='received')){
         const p=row.payload||{};
         if(p.vehicleId&&['incident','vehicleAvailability','closeIncident'].includes(row.action)){
           const item=fleetPending[p.vehicleId]||={};
+          if(row.state==='received')item.received=true;
           if(row.action==='incident'&&p.type==='Plein à faire')item.fuel=true;
           if(row.action==='incident'&&p.type==='Panne')item.panne=true;
           if(row.action==='incident'&&p.type==='Casse')item.damage=true;
@@ -308,17 +324,21 @@
       '<div class="br-loading" role="status">Ouverture de Réception véhicules…</div>'+
       '<iframe title="Réception véhicules" allow="camera; fullscreen" referrerpolicy="no-referrer" hidden></iframe>';
     const frame=dlg.querySelector('iframe'),back=dlg.querySelector('.br-back'),progress=dlg.querySelector('.br-loading');
-    let waiting=false,loaded=false,timer,linked=false;
+    let waiting=false,loaded=false,timer,slowTimer,linked=false;
+    const opening=new AbortController();
+    function stopOpening(){clearTimeout(timer);clearTimeout(slowTimer);opening.abort();}
     const target=new URL('/beauregard-vehicules/',location.origin);
     target.search=(ref?'?runnerReferent':'?runnerAdmin')+'=1&embedded=1&version=59'+(trial?'&trial=1':'');
-    const valid=()=>dlg.open&&owner?.id===state.user?.id&&authorized()&&trial===!!state.testMode;
+    const valid=()=>dlg.open&&!opening.signal.aborted&&owner?.id===state.user?.id&&authorized()&&trial===!!state.testMode;
     const notifyCar=data=>frame.contentWindow?.postMessage({channel:'beauregard-54',...data},target.origin);
     function finish(){
       if(loaded){notifyCar({type:'leave'});return;}
       dlg.close();
     }
     function failed(reason){
-      clearTimeout(timer);
+      if(!valid()||loaded)return;
+      stopOpening();
+      frame.remove();
       progress.hidden=false;progress.textContent=reason;
       const retry=document.createElement('button');retry.type='button';retry.className='button secondary';retry.textContent='Réessayer';
       retry.onclick=()=>{dlg.close();dlg.remove();openReception();};progress.append(retry);
@@ -329,7 +349,7 @@
       if(action==='ready'&&!waiting&&!linked){
         waiting=true;
         try{
-          const pass=trial?null:await Transport.read(ref?'vehicleReferentAccess':'vehicleAdminAccess',{});
+          const pass=trial?null:await Transport.read(ref?'vehicleReferentAccess':'vehicleAdminAccess',{},{signal:opening.signal,timeout:12000,retries:0});
           if(!valid())return;
           if(!trial&&!pass?.ticket)throw Error();
           linked=true;
@@ -337,7 +357,7 @@
         }catch(_){failed('Accès indisponible. Vérifie ta connexion et ta session Runner.');}
         finally{waiting=false;}
       }else if(action==='opened'){
-        clearTimeout(timer);loaded=true;progress.hidden=true;frame.hidden=false;frame.focus();
+        clearTimeout(timer);clearTimeout(slowTimer);loaded=true;progress.hidden=true;frame.hidden=false;frame.focus();
       }else if(action==='failed'){
         failed('La connexion à Réception véhicules a échoué. Vérifie le réseau puis réessaie.');
       }else if(action==='closed'){
@@ -354,10 +374,13 @@
     }
     back.onclick=finish;
     dlg.oncancel=e=>{e.preventDefault();finish();};
-    dlg.onclose=()=>{clearTimeout(timer);window.removeEventListener('message',receive);dlg.remove();};
+    dlg.onclose=()=>{stopOpening();window.removeEventListener('message',receive);dlg.remove();};
     document.body.append(dlg);dlg.showModal();
     window.addEventListener('message',receive);
-    timer=setTimeout(()=>failed('Réception véhicules ne répond pas. Tu peux revenir dans Runner.'),60000);
+    slowTimer=setTimeout(()=>{
+      if(valid()&&!loaded)progress.textContent='Connexion lente. Réception véhicules a besoin du réseau. Tu peux revenir dans Runner.';
+    },4000);
+    timer=setTimeout(()=>failed('Réception véhicules nécessite une connexion. Reviens dans Runner ou réessaie quand le réseau sera disponible.'),12000);
     frame.src=target.href;
   }
   function viewData(){
@@ -519,6 +542,7 @@
     state.adminVehicleView=false;
     if(key!=='vehicles'||state.page!=='terrain')state.fleetFromShift='';
     if(key!==state.page)state.expandedShift='';
+    if(key==='syncstatus'&&state.page!=='syncstatus')state.syncReturn=state.page;
     if(key!=='planning'){state.reviewPage='all';state.reviewFilter='';}
     if(formPending()&&key!=='home')key='form';
     state.page = key;
@@ -530,6 +554,7 @@
     nav();
     setTitle();
     render();
+    syncBadge();
   }
 
   function card(title, body) {
@@ -1198,7 +1223,7 @@
       card("État de l\u2019appareil",
         listRow("Version des données", "V" + state.version, "", "") +
         listRow("Modifications en attente", String(state.pending), state.pending ? "À envoyer" : "Aucune", state.pending ? "bad" : "good") +
-        listRow("Réseau", navigator.onLine ? "En ligne" : "Hors ligne", "", "") +
+        listRow("Réseau", $('#mobileConnectionText').textContent, "", "") +
         '<button class="button secondary" id="retryQueue">Réessayer les actions bloquées</button>' + '<div id="queueDetails"></div>');
     if (window.Queue) Queue.list().then(function (rows) {
       var target = $("#queueDetails"); if (!target) return;
@@ -1482,7 +1507,8 @@
   function checkedIds(selector) { return Array.prototype.map.call(document.querySelectorAll(selector + ':checked'), function (x) { return x.value; }); }
   function onlineAction(action, payload) {
     if (!state.testMode && !navigator.onLine) return Promise.reject(new Error('Connexion nécessaire pour cette action.'));
-    return Transport.mutate(action, payload, Transport.requestId()).then(function (out) {
+    const review=action==='runnerReview'||action==='runnerRequest';
+    return Transport.mutate(action, payload, Transport.requestId(),review?{timeout:12000,retries:0}:undefined).then(function (out) {
       if (out && out.conflict) throw new Error('Une autre modification existe : synchronise et recommence.');
       return syncNow().then(function () { markClean(); render(); return out; });
     });
@@ -1815,7 +1841,7 @@
   function renderMessages(c,d) {
     var can=state.role==='admin'||state.role==='referent', msgs=activeRows(d,'messages');
     c.innerHTML=uxButton('‹ Accueil',state.role==='admin'?'dashboard':'home')+(can?'<article class="card"><h2>Rédiger un message</h2><form id="messageForm" class="form-grid"><input type="hidden" name="id"><label>Titre<input name="title" required></label><label>Priorité<select name="priority"><option>Info</option><option>Normal</option><option>Important</option><option>Urgent</option></select></label><label class="full">Message<textarea name="body" rows="4" required></textarea></label><fieldset class="full message-targets"><legend>Destinataires</legend>'+[['referents','Référents'],['volunteers','Tous les bénévoles'],['current','Créneaux en cours']].map(function(x){return '<label class="check"><input type="checkbox" name="targetGroup" value="'+x[0]+'">'+x[1]+'</label>';}).join('')+'<details><summary>Choisir des personnes</summary>'+activeRows(d,'people').map(function(p){return '<label class="check"><input type="checkbox" name="targetPerson" value="'+esc(p.id)+'">'+esc([p.firstName,p.lastName].join(' '))+'</label>';}).join('')+'</details></fieldset><p class="full muted">Le message sera visible dans l’application des destinataires.</p><button class="button primary">Envoyer / enregistrer</button></form></article>':'')+
-      msgs.slice().reverse().map(function(m){return card(m.title,'<span class="badge '+priorityClass(m.priority)+'">'+esc(m.priority||'Info')+'</span><p class="message-body">'+esc(m.body)+'</p>'+(can&&!isVehicleMessage(m)&&!m.publicationId?'<button class="button secondary" data-message-edit="'+esc(m.id)+'">Modifier</button>':'')+((d.reads||[]).some(function(r){return r.messageId===m.id&&r.personId===(state.user||{}).id;})?'<span class="badge good">Lu</span>':(state.pendingMessageReads&&state.pendingMessageReads[m.id]?'<span class="badge">Lecture enregistrée · envoi en attente</span>':'<button class="button secondary" data-message-read="'+esc(m.id)+'">J’ai lu</button>')));}).join('');
+      msgs.slice().reverse().map(function(m){return card(m.title,'<span class="badge '+priorityClass(m.priority)+'">'+esc(m.priority||'Info')+'</span><p class="message-body">'+esc(m.body)+'</p>'+(can&&!isVehicleMessage(m)&&!m.publicationId?'<button class="button secondary" data-message-edit="'+esc(m.id)+'">Modifier</button>':'')+((d.reads||[]).some(function(r){return r.messageId===m.id&&r.personId===(state.user||{}).id;})?'<span class="badge good">Lu</span>':(state.pendingMessageReads&&state.pendingMessageReads[m.id]?'<span class="badge">'+(state.pendingMessageReads[m.id]==='received'?'Lecture reçue':'Lecture enregistrée · envoi en attente')+'</span>':'<button class="button secondary" data-message-read="'+esc(m.id)+'">J’ai lu</button>')));}).join('');
     wireManagement();wireNav();
   }
   var reliefBoard={}, localTerrain=[], reliefPending=[], reliefCleanup=null, reliefPaused=false, reliefPosts=false;
@@ -1961,7 +1987,7 @@
       if(broken&&off)chips.push('Hors service');
       if(fuel)chips.push('Plein demandé');
       if(damage)chips.push(damages.length>1?damages.length+' casses signalées':'Casse signalée');
-      if(queued)chips.push('Envoi en attente');
+      if(queued)chips.push(p.received?'Reçu · actualisation en attente':'Envoi en attente');
       function action(key,icon,text,style='',locked=false){
         return '<button type="button" class="car-action '+style+'" data-fleet="'+key+'" data-id="'+esc(v.id)+'" aria-label="'+esc(text+' · '+label(v))+'"'+(queued||locked?' disabled':'')+'>'+vehicleIcon(icon)+'<span>'+esc(text)+'</span></button>';
       }
@@ -2429,14 +2455,14 @@
     if(writeBusy||busyCount||syncFlight||state.startingForm||$('#modalRoot [role=dialog]')||document.querySelector('dialog[open]')){
       notice('Attends la fin de l’action en cours puis réessaie.','info');return false;
     }
-    const keys=['data','planDay','planningChecks','planningCheckKey','terrainShift','reviewPage','reviewFilter','formStarted','pendingReads','pendingMessageReads','pendingTerrainAcks','pending','blocked','retryablePending','syncError','fleetFromShift','expandedShift','openingReview'];
+    const keys=['data','planDay','planningChecks','planningCheckKey','terrainShift','reviewPage','reviewFilter','formStarted','pendingReads','pendingMessageReads','pendingTerrainAcks','pending','blocked','retryablePending','received','networkIssue','syncError','fleetFromShift','expandedShift','openingReview'];
     if(enabled){
       const backup=Object.fromEntries(keys.map(k=>[k,state[k]]));
       const fiction=fictionalEdition(state.data);
       if(!fiction.shifts.length){notice('Configure les créneaux du festival avant de démarrer la version test.','error');return false;}
       demoBackup={state:backup,fleetPending,localTerrain,reliefPending};clearTimeout(syncTimer);
       const pending=RunnerTerrain.pending([],'demo-person-0');
-      Object.assign(state,{data:fiction,testMode:true,testClock:Date.now(),pending:0,blocked:0,retryablePending:0,syncError:'',
+      Object.assign(state,{data:fiction,testMode:true,testClock:Date.now(),pending:0,blocked:0,retryablePending:0,received:0,networkIssue:false,syncError:'',
         pendingMessageReads:pending.reads,pendingReads:pending.publications,pendingTerrainAcks:pending.acks,
         reviewPage:'all',reviewFilter:'',openingReview:'',formStarted:'',expandedShift:'',fleetFromShift:''});
       localTerrain=[];reliefPending=[];fleetPending={};
@@ -2521,12 +2547,12 @@
   }
   function installDemoTransport(){
     var mutate=Transport.mutate,save=Transport.save;
-    Transport.mutate=function(action,data,op){
+    Transport.mutate=function(action,data,op,options){
       if((state.role==='referent'||state.authRole==='referent')&&['formStart','formSubmit','adminFormSubmit'].includes(action))
         return Promise.reject(Error('Les disponibilités sont réservées aux bénévoles.'));
-      return state.testMode?demoAction(action,data):mutate.call(Transport,action,data,op);
+      return state.testMode?demoAction(action,data):mutate.call(Transport,action,data,op,options);
     };
-    Transport.save=function(collection,row,version,base,op){return state.testMode?demoAction('save',{collection:collection,row:row}):save.call(Transport,collection,row,version,base,op);};
+    Transport.save=function(collection,row,version,base,op,options){return state.testMode?demoAction('save',{collection:collection,row:row}):save.call(Transport,collection,row,version,base,op,options);};
   }
   function demoAction(action,p){return Promise.resolve().then(function(){
     if(!state.testMode||!demoBackup||(state.authRole!=='admin'&&!referenceTraining()))throw Error('Mode test indisponible.');
@@ -2673,7 +2699,12 @@
     if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);dutyPanel(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
     RunnerPlanningUI.mount(c,d,{esc,period,notice,testMode:state.testMode,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'all',filter:state.reviewFilter,
       setFilter:f=>state.reviewFilter=f,setPage:p=>{state.reviewPage=p;saveScreen();},day:friendlyDay,dialog:runnerDialog,
-      openOnce:(id,fn)=>{if(state.openingReview===id)return;state.openingReview=id;fn().catch(e=>notice(e.message,'error')).finally(()=>{state.openingReview='';});},
+      openOnce:(id,fn)=>{
+        if(state.openingReview===id||(!state.testMode&&(!navigator.onLine||state.slow||state.networkIssue)))return;
+        state.openingReview=id;
+        fn().catch(e=>{if(!networkFailure(e))notice(e.message,'error');})
+          .finally(()=>{if(state.openingReview===id)state.openingReview='';});
+      },
       management:host=>{
         const pub=RunnerPlanning.latest(d),box=document.createElement('section');box.className='card';
         const work=state.role==='admin',stage=!pub?'En préparation':d.config.validated?d.config.phase||'Planning publié':'En cours de correction';
@@ -2762,6 +2793,10 @@
     loginForm.addEventListener("submit", function (e) {
       e.preventDefault();
       var err = $("#loginError");
+      if(!navigator.onLine){
+        err.textContent='Une connexion est nécessaire pour ouvrir une nouvelle session.';
+        return;
+      }
       err.textContent = "Connexion…";
       if (BOOT && BOOT.start) BOOT.start();
       Transport.login($("#accessCode").value, ($("#operatorName") || {}).value || "", $("#rememberMe").checked)
@@ -2782,7 +2817,7 @@
           start();
           return refreshPending();
         })
-        .then(function () { return flushQueue(); })
+        .then(function () { if(state.retryablePending||state.received)return syncNow(); })
         .catch(function (x) {
           var msg = (x && x.message) || "Connexion impossible";
           err.textContent = msg;
@@ -2799,7 +2834,7 @@
     document.querySelector('#runnerReception')?.close();
     if(!forced&&!canLeave())return;
     if(!forced&&state.pending&&!window.confirm('Des actions attendent encore leur envoi. La déconnexion supprimera les données de consultation ; les actions resteront liées à ce compte. Continuer ?'))return;
-    clearTimeout(syncTimer);
+    resetSync();
     clearTimeout(notice.t);
     if(reliefCleanup){reliefCleanup();reliefCleanup=null;}
     reliefPaused=reliefPosts=false;
@@ -2826,34 +2861,22 @@
 
   window.navigate = go;
 
-  function flushQueue() {
-    if(state.testMode)return Promise.resolve();
-    if (!window.Queue) return Promise.resolve();
-    return Queue.flush().then(function (r) {
-      state.pending = (r && r.remaining) || 0;
-      syncBadge();
-      if (r && r.sent) notice(r.sent + " modification(s) envoyée(s).", "success");
-      return Queue.list();
-    }).then(function (rows) {
-      var conflicts = (rows || []).filter(function (x) { return x.state === "conflict" && x.authorId === (state.user && state.user.id); });
-      if (conflicts.length) notice(conflicts.length + " modification(s) en conflit à arbitrer.", "error");
-    }).catch(function () {});
+  // Une seule synchronisation, y compris au retour en ligne. L'interface lit
+  // toujours le dernier lot reçu, même si le réseau mobile ne répond plus.
+  var syncFlight=null,syncTimer=null,activeSync=null,activeRead=null,failures=0,nextRetry=0;
+  function resetSync(){
+    clearTimeout(syncTimer);
+    activeSync?.abort();activeSync=activeRead=null;syncFlight=null;state.syncReturn='';
+    failures=nextRetry=0;
+    Object.assign(state,{syncing:false,slow:false,networkIssue:false,received:0,
+      retryablePending:0,blocked:0,lastSyncAt:0,syncError:''});
   }
-
-  var syncFlight=null,syncTimer=null,retryDelay=15000;
-  function syncNow() {
-    if(state.testMode){syncBadge();return Promise.resolve();}
-    if(syncFlight)return syncFlight;
-    if (!state.user || !state.role || !navigator.onLine) {syncBadge();return Promise.resolve();}
-    clearTimeout(syncTimer);state.syncing=true;syncBadge();
-    var userId=state.user.id, syncToken=Transport.token();
-    syncFlight=Promise.resolve().then(function(){return Queue.flush();}).then(function(result){
-      if(result&&result.networkError)throw Error('Réseau instable : envois conservés, nouvelle tentative différée.');
-      if(!state.user||state.user.id!==userId||Transport.token()!==syncToken)throw Error('Session modifiée.');
-      return Transport.sync(state.version,state.authRole||state.role);
-    }).then(function(bundle){return Queue.list().then(function(rows){return {bundle:bundle,rows:rows};});}).then(function(packet){
-      var bundle=packet.bundle;
-      if(!state.user||state.user.id!==userId||state.testMode||Transport.token()!==syncToken)return;
+  function scheduleSync(ms){
+    clearTimeout(syncTimer);
+    if(!state.user||state.testMode||!navigator.onLine)return;
+    syncTimer=setTimeout(()=>{syncTimer=null;syncNow();},ms);
+  }
+  function applySync(bundle,rows,userId){
       if(bundle.user && bundle.user.id!==userId){endSession(true);return;}
       const roleChange=bundle.user?.role && bundle.user.role!==state.authRole;
       const nextEdition=bundle.config?.year && String(bundle.config.year)!==String(state.data.config.year);
@@ -2868,30 +2891,92 @@
         state.data=mergeBundle(bundle);state.version=bundle.version;state.lastSyncAt=Date.now();
         saveLocal();start();return;
       }
-      var previous={data:state.data,version:state.version,at:state.lastSyncAt};
+      var previous={data:state.data,user:state.user,version:state.version,at:state.lastSyncAt};
       state.data=mergeBundle(bundle);state.user=state.data.user;
-      packet.rows.filter(function(r){return r.authorId===userId&&(r.state==='pending'||r.state==='blocked');}).forEach(function(r){
+      rows.filter(function(r){return r.authorId===userId&&(r.state==='pending'||r.state==='blocked');}).forEach(function(r){
         if(!r.collection)return;
         if(r.action==='remove')state.data[r.collection]=(state.data[r.collection]||[]).filter(function(x){return x.id!==r.entityId;});
         else state.data[r.collection]=(state.data[r.collection]||[]).filter(function(x){return x.id!==(r.value||{}).id;}).concat([r.value]);
       });
       state.version=bundle.version||state.version;state.lastSyncAt=Date.now();
-      try{saveLocal();}catch(e){state.data=previous.data;state.version=previous.version;state.lastSyncAt=previous.at;throw e;}
-      state.syncError='';retryDelay=15000;
-    }).catch(function(e){state.syncError=String(e.message||e);retryDelay=Math.min(retryDelay*2,300000);}).then(function(){
-      return refreshPending();
-    }).then(function(){
-      state.syncing=false;syncFlight=null;syncBadge();
-      if(state.user&&boardContact===null&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||state.page==='form'&&state.data.config.formReceived||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
-      if(state.user&&state.retryablePending&&navigator.onLine)syncTimer=setTimeout(syncNow,state.syncError?retryDelay:100);
-    },function(e){state.syncing=false;syncFlight=null;state.syncError=String(e.message||e);syncBadge();});
+      try{saveLocal();}catch(e){state.data=previous.data;state.user=previous.user;state.version=previous.version;state.lastSyncAt=previous.at;throw e;}
+  }
+  function networkFailure(e){
+    return e.name==='TypeError'||e.name==='AbortError'||/ne répond pas|Réseau instable|HTTP_(408|429|5\d\d)|Failed to fetch|Réponse non JSON/.test(e.message||'');
+  }
+  function syncNow(){
+    if(syncFlight)return syncFlight;
+    if(state.testMode||!state.user||!state.role||!navigator.onLine){syncBadge();return Promise.resolve();}
+    if(!Transport.token()){endSession(true);return Promise.resolve();}
+    clearTimeout(syncTimer);syncTimer=null;
+    const userId=state.user.id,token=Transport.token(),run=new AbortController();
+    const current=()=>activeSync===run && state.user?.id===userId && !state.testMode && Transport.token()===token;
+    activeSync=run;state.syncing=true;state.slow=false;state.networkIssue=false;syncBadge();
+    let slowTimer;
+    // Réarmer à chaque réponse pour distinguer un long lot d'un réseau muet.
+    function watch(){
+      clearTimeout(slowTimer);
+      if(!current()||run.signal.aborted)return;
+      if(state.slow){state.slow=false;syncBadge();}
+      slowTimer=setTimeout(()=>{if(current()){state.slow=true;syncBadge();}},4000);
+    }
+    function failed(e){
+      if(!current())return;
+      state.syncError=String(e.message||e);
+      state.networkIssue=networkFailure(e);
+      // Décaler les téléphones pour qu'ils ne redémarrent pas tous ensemble.
+      const delay=Math.min(60000,5000*2**Math.min(failures++,4));
+      nextRetry=Date.now()+delay+Math.round(Math.random()*1200);
+    }
+    async function runSync(){
+      watch();
+      try{
+        const result=await Queue.flush({authorId:userId,signal:run.signal,progress:watch,keepReceipts:true});
+        if(!current()||run.signal.aborted)return;
+        if(result?.networkError)throw Error('Réseau instable. Envois conservés.');
+        // Ne pas effacer un envoi qui arriverait pendant le téléchargement.
+        const receipts=(await Queue.list()).filter(r=>r.authorId===userId&&r.state==='received').map(r=>r.id);
+        if(!current()||run.signal.aborted)return;
+        if(receipts.length)await refreshPending();
+        watch();
+        const timeout=failures>=2?45000:failures?25000:14000;
+        activeRead=run;
+        const bundle=await Transport.sync(state.version,state.authRole||state.role,{signal:run.signal,timeout});
+        if(activeRead===run)activeRead=null;
+        const rows=await Queue.list();
+        if(!current()||run.signal.aborted)return;
+        if(!bundle||!Number.isFinite(Number(bundle.version)))throw Error('Réponse de synchronisation incomplète.');
+        applySync(bundle,rows,userId);
+        if(!current())return;
+        if(receipts.length)await Queue.forgetReceipts(receipts);
+        if(!current())return;
+        state.syncError='';state.networkIssue=false;failures=nextRetry=0;
+      }catch(e){if(!run.signal.aborted)failed(e);}
+      finally{
+        if(activeRead===run)activeRead=null;
+        clearTimeout(slowTimer);
+        if(current())await refreshPending().catch(failed);
+      }
+    }
+    syncFlight=runSync().finally(()=>{
+      if(activeSync!==run)return;
+      const valid=current();
+      activeSync=null;syncFlight=null;state.syncing=state.slow=false;syncBadge();
+      if(!valid)return;
+      if(run.signal.aborted){
+        if(navigator.onLine)scheduleSync(150);
+      }else if(state.networkIssue)scheduleSync(Math.max(100,nextRetry-Date.now()));
+      else if(state.retryablePending&&!state.syncError)scheduleSync(100);
+      if(boardContact===null&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&!document.activeElement?.matches('input,textarea,select')&&(state.page==='messages'||state.page==='form'&&state.data.config.formReceived||!document.querySelector('#pageContent form, .acc-body .form-grid')))render();
+    });
     return syncFlight;
   }
 
   function scheduleSend(){
-    // La ligne et le bandeau affichent l'envoi en cours, sans masquer les boutons.
-    clearTimeout(syncTimer);
-    if(navigator.onLine)syncTimer=setTimeout(syncNow,100);
+    // Un signalement n'attend pas la fin d'un téléchargement. Ne jamais
+    // interrompre une écriture en cours pour en démarrer une autre.
+    if(activeRead)activeRead.abort();
+    else if(!syncFlight)scheduleSync(Math.max(100,Math.min(5000,nextRetry-Date.now())));
   }
   function terrainAction(action,payload){
     if(state.testMode)return demoAction(action,payload).then(function(out){markClean();return out;});
@@ -2908,18 +2993,41 @@
   }
   function renderSyncStatus(c){
     if(state.testMode){c.innerHTML=card('Synchronisation','<p>Les données fictives restent sur cet écran de test.</p>');return;}
-    c.innerHTML='<button type="button" class="button secondary" id="closeSyncDetails">‹ Fermer les détails</button>'+card('Version sur ce téléphone','<p>'+esc($('#mobileConnectionText').textContent)+'</p><p>Les horaires sont calculés avec l’horloge du téléphone. Après le premier téléchargement, seuls les changements sont demandés.</p><p id="offlineAvailability">Vérification des fichiers déjà présents…</p><button class="button primary" id="syncChanges">Synchroniser les changements</button>')+card('Actions à envoyer','<div id="pendingActions">Lecture du stockage local…</div><button class="button secondary" id="retryPending">Réessayer les actions bloquées</button>');
+    c.innerHTML='<button type="button" class="button secondary" id="closeSyncDetails">‹ Fermer les détails</button>'+card('Version sur ce téléphone','<p id="syncSummary" style="white-space:pre-line"></p><p id="offlineAvailability">Vérification des fichiers déjà présents…</p><button class="button primary" id="syncChanges">Synchroniser les changements</button>')+card('Suivi des envois','<div id="pendingActions">Lecture du stockage local…</div><button class="button secondary" id="retryPending">Réessayer les actions bloquées</button>');
     if(runnerBuild && 'serviceWorker' in navigator){
-      const box=$('#offlineAvailability');
-      box.insertAdjacentHTML('beforebegin','<p>Interface Beauregard '+esc(runnerBuild.replace(/^beauregard/,''))+'</p><button class="button secondary" type="button" id="checkRunnerUpdate">Vérifier les mises à jour</button><span id="buildStatus" role="status"></span>');
+      const box=$('#syncChanges');
+      box.insertAdjacentHTML('afterend','<p class="muted">Runner · version '+esc(runnerBuild.replace(/^beauregard/,''))+'</p><button class="button secondary" type="button" id="checkRunnerUpdate">Vérifier les mises à jour</button><span id="buildStatus" role="status"></span>');
     }
     $('#closeSyncDetails').onclick=function(){go(state.syncReturn||(state.role==='admin'?'dashboard':'home'));};
-    $('#syncChanges').onclick=syncNow;
+    $('#syncChanges').onclick=()=>{if(navigator.onLine)syncNow();else notice('Pas de réseau. Runner réessaiera automatiquement à la reconnexion.','info');};
+    syncBadge();
     var essential=['./index.html'].concat(Array.from(document.querySelectorAll('script[src],link[rel=stylesheet]')).map(function(x){return x.src||x.href;}));
-    if(window.caches)Promise.all(essential.map(function(url){return caches.match(new URL(url,document.baseURI).href);})).then(function(results){var el=$('#offlineAvailability');if(el)el.textContent=results.every(Boolean)&&readLocal()?'Données locales et fichiers essentiels présents sur cet appareil.':'Préparation locale incomplète : ouvrir l’application avec du réseau avant le festival.';}).catch(function(){var el=$('#offlineAvailability');if(el)el.textContent='Disponibilité hors réseau non vérifiable.';});
+    if(window.caches)Promise.all(essential.map(function(url){return caches.match(new URL(url,document.baseURI).href);})).then(function(results){var el=$('#offlineAvailability');if(!el)return;
+      const local=readLocal();
+      const ready=results.every(Boolean)&&navigator.serviceWorker?.controller&&local?.data?.user?.id&&local.data.user.id===state.user?.id&&
+        local.uiVersion===4&&Transport.token()&&(!local.sessionExpires||local.sessionExpires===Transport.session()?.expires);
+      el.textContent=ready?(sessionStore()===localStorage?
+        'Prêt hors ligne sur cet appareil tant que ta session reste valide.':
+        'Prêt hors ligne pour cette session. Garde Runner ouvert. Pour le rouvrir sans réseau, coche « Se souvenir de moi pendant 30 jours » à ta prochaine connexion sur ton téléphone personnel.'):
+        'Préparation hors ligne incomplète. Ouvre Runner avec une connexion avant le festival.';}).catch(function(){var el=$('#offlineAvailability');if(el)el.textContent='Disponibilité hors réseau non vérifiable.';});
     else $('#offlineAvailability').textContent='Disponibilité hors réseau non vérifiable.';
     $('#retryPending').onclick=function(){Queue.retryBlocked().then(syncNow).catch(function(e){notice(e.message,'error');});};
-    Queue.list().then(function(rows){var host=$('#pendingActions');if(!host)return;host.innerHTML=rows.filter(function(r){return r.authorId===(state.user||{}).id;}).map(function(r){return listRow(({read:'Confirmation de lecture',save:'Enregistrement',incident:'Signalement',closeIncident:'Clôture de signalement'})[r.action]||r.action,new Date(r.at).toLocaleString('fr-FR')+(r.error?' · '+r.error+(r.state==='conflict'?' · À faire arbitrer par l’organisation avant un nouvel envoi.':''):''),r.state==='pending'?'En attente':r.state==='conflict'?'Conflit à résoudre':'Envoi bloqué');}).join('')||'<p>Aucune action en attente.</p>';}).catch(function(e){notice(e.message,'error');});
+    const host=$('#pendingActions');
+    Queue.list().then(function(rows){
+      if(!host?.isConnected)return;
+      const own=rows.filter(r=>r.authorId===state.user?.id);
+      $('#retryPending').hidden=!own.some(r=>r.state==='blocked');
+      const labels={read:'Confirmation de lecture',save:'Enregistrement',incident:'Signalement',
+        closeIncident:'Clôture de signalement',runnerRelief:'Relève',vehicleAvailability:'Disponibilité du véhicule',
+        ack:'Confirmation de poste',remove:'Suppression'};
+      host.innerHTML=own.map(function(r){
+        const p=r.payload||{},v=(state.data.vehicles||[]).find(x=>x.id===p.vehicleId);
+        const title=(p.type||labels[r.action]||'Modification')+(v?.letter?' · Navette '+v.letter:'');
+        const status={pending:'En attente',received:'Reçu par le serveur',conflict:'Conflit à résoudre',blocked:'Envoi bloqué'}[r.state];
+        const reason=r.state==='conflict'?'À faire arbitrer par l’organisation.':r.state==='blocked'?r.error:'';
+        return listRow(title,new Date(r.at).toLocaleString('fr-FR')+(reason?' · '+reason:''),status);
+      }).join('')||'<p>Aucune action en attente.</p>';
+    }).catch(function(e){notice(e.message,'error');});
   }
 
   function tickRelief(){
@@ -2931,12 +3039,16 @@
   setInterval(tickRelief,1000);
   function refreshClock(){tickRelief();if(state.user&&boardContact===null&&!document.activeElement?.matches('#findRunner')&&!unsaved&&['home','myshifts','terrain'].includes(state.page)&&!reliefPaused&&!document.querySelector('#modalRoot [role=dialog]')&&!document.hidden)render();}
   setInterval(refreshClock,30000);
-  setInterval(()=>{if(state.user&&!state.testMode&&!document.hidden&&navigator.onLine&&!state.syncing&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&Date.now()-state.lastSyncAt>25000)syncNow();},30000);
+  setInterval(()=>{if(state.user&&!state.testMode&&!document.hidden&&navigator.onLine&&!state.syncing&&Date.now()>=nextRetry&&!unsaved&&!reliefPaused&&!$('#modalRoot [role=dialog]')&&Date.now()-state.lastSyncAt>25000)syncNow();},30000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshClock();});
   var sn = $("#syncNow");
   if (sn) sn.onclick = function () { syncNow(); };
-  window.addEventListener("online", function () { syncNow(); });
-  window.addEventListener("offline", function () { syncBadge(); });
+  window.addEventListener('online',()=>{nextRetry=0;syncNow();});
+  window.addEventListener('pageshow',e=>{if(e.persisted&&state.user&&!state.testMode)syncNow();});
+  window.addEventListener('offline',function(){
+    clearTimeout(syncTimer);syncTimer=null;
+    activeSync?.abort();state.slow=false;syncBadge();
+  });
 
   // La page reste en mémoire pendant qu'un lot complet s'installe en arrière-plan.
   const runnerBuild = new URL(document.currentScript?.src || location.href).searchParams.get('v') || '';

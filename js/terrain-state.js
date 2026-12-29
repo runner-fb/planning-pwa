@@ -7,7 +7,7 @@
   function latest(rows,personId,shiftId){return history(rows).filter(function(t){return t.personId===personId&&t.shiftId===shiftId;}).slice(-1)[0]||null;}
   function pending(rows,authorId){
     var result={changes:[],acks:{},reads:{},publications:{}};
-    (rows||[]).filter(function(r){return r.authorId===authorId&&['pending','blocked','conflict'].includes(r.state);}).forEach(function(r){
+    (rows||[]).filter(function(r){return r.authorId===authorId&&['pending','blocked','conflict','received'].includes(r.state);}).forEach(function(r){
       var p=r.payload||{};
       if(r.action==='save'&&p.collection==='terrain'&&p.row)result.changes.push(Object.assign({},p.row,{at:p.row.at||r.at,pendingState:r.state}));
       if(r.action==='ack'&&p.id)result.acks[p.id]=r.state;
@@ -17,11 +17,13 @@
   }
   function merge(server,queued){var ids=new Set((server||[]).map(function(r){return r.id;}));return history((server||[]).concat((queued||[]).filter(function(r){return !ids.has(r.id);})));}
   function label(row,acks){
+    if(row.pendingState==='received')return 'Changement reçu par le serveur';
     if(row.pendingState==='blocked')return 'Envoi bloqué';
     if(row.pendingState==='conflict')return 'Conflit à résoudre';
     if(row.pendingState)return 'Changement en attente d’envoi';
     if(row.acknowledged)return row.direct?'Informé directement':'Changement lu';
     var pendingAck=(acks||{})[row.id];
+    if(pendingAck==='received')return 'Lecture reçue par le serveur';
     if(pendingAck==='blocked')return 'Confirmation bloquée';
     if(pendingAck==='conflict')return 'Confirmation en conflit';
     if(pendingAck)return 'Lecture enregistrée · envoi en attente';

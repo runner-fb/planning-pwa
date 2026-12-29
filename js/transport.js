@@ -114,6 +114,9 @@
   function call_(action, data, options) {
     var opts = options || {};
     var base = base_();
+    // La file durable choisit elle-même quand réessayer. Ne jamais empiler
+    // les reprises HTTP sous sa propre temporisation.
+    const retries = opts.retries ?? MAX_RETRIES;
 
     if (!base) {
       return Promise.reject(
@@ -132,12 +135,14 @@
       var controller =
         root.AbortController &&
         new root.AbortController();
-
-      var timer = setTimeout(function () {
-        if (controller) {
-          controller.abort();
-        }
-      }, opts.timeout || DEFAULT_TIMEOUT);
+      const cancel = () => controller?.abort();
+      if (opts.signal?.aborted) cancel();
+      else opts.signal?.addEventListener('abort',cancel,{once:true});
+      const timer = setTimeout(cancel, opts.timeout || DEFAULT_TIMEOUT);
+      function finished(){
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort',cancel);
+      }
 
       return fetch(url.toString(), {
         method: "POST",
@@ -159,7 +164,11 @@
 
           return response
             .json()
-            .catch(function () {
+            .catch(function (error) {
+              // Une réponse interrompue après les en-têtes reste une panne
+              // réseau. Ne pas bloquer définitivement l'envoi en attente.
+              if (error.name === 'AbortError' || error.name === 'TypeError') throw error;
+              if (opts.queued) throw new TypeError('Réponse incomplète. Nouvelle tentative automatique.');
               throw new Error(
                 "Réponse non JSON : vérifier le déploiement Apps Script et ses droits d'accès."
               );
@@ -189,12 +198,12 @@
 
         .then(
           function (value) {
-            clearTimeout(timer);
+            finished();
             return value;
           },
 
           function (e) {
-            clearTimeout(timer);
+            finished();
 
             /*
              * Panne temporaire :
@@ -202,7 +211,7 @@
              */
             if (
               retryable_(e) &&
-              attempt < MAX_RETRIES
+              !opts.signal?.aborted && attempt < retries
             ) {
               var delay =
                 RETRY_DELAYS[attempt] || 1800;
@@ -224,7 +233,8 @@
               e.name === "AbortError"
             ) {
               throw new Error(
-                "Le serveur ne répond pas après plusieurs tentatives. L'action en attente est conservée."
+                opts.queued ? "Le serveur ne répond pas. Envoi conservé sur ce téléphone." :
+                  "Le serveur ne répond pas. Vérifie la connexion puis réessaie."
               );
             }
 
@@ -244,7 +254,7 @@
       if(token_())return;
       const previous=localStorage.getItem(TOKEN_KEY);
       if(!previous || !navigator.onLine)return;
-      const info=await call_('runnerSession',{}, {legacyToken:previous});
+      const info=await call_('runnerSession',{}, {legacyToken:previous, timeout:15000, retries:0});
       if(localStorage.getItem(TOKEN_KEY)!==previous || token_())return;
       if(Date.parse(info.expires)>Date.now()){
         localStorage.setItem(SESSION,JSON.stringify({token:previous,expires:info.expires}));
@@ -274,7 +284,7 @@
             operator || "",
         },
         {
-          public: true,
+          public: true, timeout:25000, retries:0,
         }
       ).then(function (out) {
         if (out && out.token) {
@@ -296,14 +306,14 @@
       return result;
     },
 
-    sync: function (since, role) {
+    sync: function (since, role, options) {
       return call_(
         "sync",
         {
           since: since || 0,
           role: role || "",
         },
-        {}
+        {timeout:45000, retries:0, ...options}
       );
     },
 
@@ -312,7 +322,8 @@
       row,
       baseVersion,
       baseRow,
-      opId
+      opId,
+      options
     ) {
       return call_(
         "save",
@@ -325,26 +336,26 @@
             new Date().toISOString(),
         },
         {
-          opId: opId || uuid_(),
+          ...options, opId: opId || uuid_(),
         }
       );
     },
 
-    mutate: function (action, data, opId) {
+    mutate: function (action, data, opId, options) {
       return call_(
         action,
         data,
         {
-          opId: opId || uuid_(),
+          ...options, opId: opId || uuid_(),
         }
       );
     },
 
-    read: function (action, data) {
+    read: function (action, data, options) {
       return call_(
         action,
         data,
-        {}
+        {timeout:12000,retries:0,...options}
       );
     },
   };
