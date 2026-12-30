@@ -1,19 +1,41 @@
+function vehicleDay71(s){
+  const day=String(s?.day||'').trim().toLowerCase();
+  const n=new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay();
+  return day==='mardi'||n===2?'Réception des véhicules':day==='lundi'||n===1?'Restitution des véhicules':'';
+}
+function before71(s){
+  return String(s?.day||'').trim().toLowerCase()==='mercredi'||new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay()===3;
+}
 /* Runner 68 — à appeler dans mutate_ avant l’enregistrement du formulaire. */
 function runnerChoices68_(s,p,choices,admin){
   const close=Date.parse(s.config.closeAt);
   if((!admin&&(!s.config.formOpen||!Number.isFinite(close)))||Date.now()>=close)
     throw Error('Le formulaire est fermé.');
-  const slots=s.shifts.filter(sh=>BG.active(sh)&&!sh.brunch&&(sh.day!=='mercredi'||p.wednesday));
+  const slots=s.shifts.filter(sh=>BG.active(sh)&&!sh.brunch&&(!before71(sh)||p.wednesday===true));
   const dates=[...new Set(slots.map(sh=>sh.date))].sort();
-  if(!dates.length||!Array.isArray(choices)||choices.length!==dates.length)
-    throw Error('Indique tes choix pour chaque jour.');
+  if(!dates.length||!Array.isArray(choices)||new Set(choices.map(c=>c?.date)).size!==choices.length||choices.some(c=>!dates.includes(c?.date)))throw Error('Vérifie les journées sélectionnées.');
   return dates.map(date=>{
     const row=choices.find(ch=>ch&&ch.date===date);
+    const vehicle=vehicleDay71(slots.find(sh=>sh.date===date));
+    if(vehicle&&!row)return null;
     const valid=id=>slots.some(sh=>sh.id===id&&sh.date===date);
     if(!row||!valid(row.first))throw Error('Premier choix invalide le '+date);
+    if(vehicle){
+      if(row.second||row.brunchAvailable)throw Error('Disponibilité véhicule incorrecte.');
+      return {date,first:row.first,second:'',work:false,confirmWork:false,brunchAvailable:false};
+    }
     const work=row.work===true;
     if(work?row.confirmWork!==true||!!row.second:!valid(row.second)||row.first===row.second)
       throw Error('Deux créneaux différents sont obligatoires le '+date+', sauf en cas d’impératif confirmé.');
     return {date,first:row.first,second:work?'':row.second,work,confirmWork:work,brunchAvailable:row.brunchAvailable===true};
+  }).filter(Boolean);
+}
+
+function clearWednesday71_(s,id){
+  const dates=new Set(s.shifts.filter(sh=>sh.day==='mercredi').map(sh=>sh.date));
+  s.forms=s.forms.map(f=>{
+    if(!runnerFormEdition_(f,s,id)||!Array.isArray(f.choices))return f;
+    const choices=f.choices.filter(c=>!dates.has(c.date)&&new Date(c.date+'T12:00Z').getUTCDay()!==3);
+    return choices.length===f.choices.length?f:touch_(s,{...f,choices});
   });
 }

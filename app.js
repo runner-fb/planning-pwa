@@ -2203,7 +2203,7 @@
     const labels=formQuestionLabels();
     const slots=new Map([...(d.shifts||[]),...(d.config.formSlots||[])].map(s=>[s.id,s]));
     const shiftLabel=id=>{const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
-    const choices=(reply.choices||[]).map(ch=>'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+esc(labels.first)+' · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
+    const choices=(reply.choices||[]).filter(ch=>!before71(ch)||p.wednesday).map(ch=>vehicleDay71(ch)?'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+vehicleDay71(ch)+' · Disponible</p></section>':'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+esc(labels.first)+' · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
       (ch.work?'<p>'+esc(labels.work)+'</p>':ch.second?'<p>'+esc(labels.second)+' · '+esc(shiftLabel(ch.second))+'</p>':'')+
       (ch.brunchAvailable===true?'<p><strong>Brunch</strong> · Disponible en plus du créneau.</p>':'')+'</section>').join('');
     const concerts=(reply.concerts||[]).map(id=>(d.concerts||[]).find(x=>x.id===id)?.artist||id);
@@ -2215,16 +2215,29 @@
       (partners.length?'<h3>'+esc(labels.partners)+'</h3><p>'+esc(partners.join(', '))+'</p>':'')+
       (note?'<h3>'+esc(labels.note)+'</h3><p class="form-response-note">'+esc(note)+'</p>':''));
   }
+function vehicleDay71(s){
+  const day=String(s?.day||'').trim().toLowerCase();
+  const n=new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay();
+  return day==='mardi'||n===2?'Réception des véhicules':day==='lundi'||n===1?'Restitution des véhicules':'';
+}
+function before71(s){
+  return String(s?.day||'').trim().toLowerCase()==='mercredi'||new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay()===3;
+}
   function fillChoices(d,p){
-    return activeRows({...d,shifts:d.config.formSlots||d.shifts},'shifts').filter(s=>!s.brunch&&(s.day!=='mercredi'||p.wednesday));
+    return activeRows({...d,shifts:d.config.formSlots||d.shifts},'shifts').filter(s=>!s.brunch&&(!before71(s)||p.wednesday===true));
   }
   function checkChoices(d,p,choices){
     const slots=fillChoices(d,p),dates=new Set(slots.map(s=>s.date));
-    if(!dates.size||!Array.isArray(choices)||dates.size!==choices.length)throw Error('Indique tes choix pour chaque jour.');
+    if(!dates.size||!Array.isArray(choices)||new Set(choices.map(c=>c?.date)).size!==choices.length||choices.some(c=>!dates.has(c?.date)))throw Error('Vérifie les journées sélectionnées.');
     for(const date of dates){
       const ch=choices.find(c=>c.date===date);
+      if(vehicleDay71(slots.find(s=>s.date===date))&&!ch)continue;
       const valid=id=>slots.some(s=>s.id===id&&s.date===date);
       if(!ch||!valid(ch.first))throw Error('Choisis un premier créneau pour le '+friendlyDay(date)+'.');
+      if(vehicleDay71(slots.find(s=>s.date===date))){
+        if(ch.second||ch.work||ch.brunchAvailable)throw Error('Disponibilité véhicule incorrecte.');
+        continue;
+      }
       if(ch.work===true?ch.confirmWork!==true||!!ch.second:!valid(ch.second)||ch.second===ch.first)
         throw Error('Choisis deux créneaux différents pour le '+friendlyDay(date)+' ou coche la case si tu as un impératif.');
     }
@@ -2234,6 +2247,8 @@
     const dates=[...new Set(slots.map(s=>s.date))].sort();
     const rows=dates.map((date,i)=>{
       const choice=(old.choices||[]).find(c=>c.date===date)||{},items=slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0]);
+      const task=vehicleDay71(items[0]);
+      if(task)return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date))+' · '+task+'</legend><label class="check"><input type="checkbox" name="vehicle'+i+'" value="'+esc(items[0].id)+'"'+(items.some(s=>s.id===choice.first)?' checked':'')+'><span>Je suis disponible · '+esc([items[0].start,items[0].end].filter(Boolean).join(' – '))+' (facultatif)</span></label></fieldset>';
       const slotLabel=s=>s.name||s.start+'–'+s.end;
       return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date).replace(' 1 ',' 1er '))+'</legend>'+
         '<label>'+esc(labels.first)+'<select required name="first'+i+'"><option value="">Choisir</option>'+options(items,choice.first,slotLabel)+'</select></label>'+
@@ -2246,7 +2261,7 @@
     const admin=!preview&&state.role==='admin';
     host.innerHTML='<form id="volunteerForm" class="form-grid"><h2 class="full">'+esc(labels.title)+'</h2>'+
       (admin?'<p class="full"><strong>'+esc(personLabel(p.id))+'</strong> · '+(old.id?'Correction de la réponse':'Saisie pour ce bénévole')+'</p>':'')+
-      (rows?'<p class="full choice-help">Choisis deux créneaux différents par jour. Si un impératif t’en empêche, coche la case sous le second choix. Le brunch est facultatif.</p>':'')+
+      (rows?'<p class="full choice-help">Le mardi et le lundi sont facultatifs. Pour les autres jours affichés, choisis deux créneaux différents par jour. Si un impératif t’en empêche, coche la case sous le second choix. Le brunch est facultatif.</p>':'')+
       (rows||'<p class="full">Aucun créneau disponible pour cette personne.</p>')+
       '<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+(concerts||'<p>Aucun concert proposé.</p>')+'</fieldset>'+
       '<fieldset class="full"><legend>'+esc(labels.partners)+'</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label>'+
@@ -2265,6 +2280,7 @@
       f.querySelectorAll('.runner-partners .check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(text);});
     };
     dates.forEach((date,i)=>{
+      if(f.elements['vehicle'+i])return;
       const first=f.elements['first'+i],one=f.elements['work'+i],second=f.elements['second'+i];
       function refreshChoice(){
         for(const option of second.options)option.disabled=!!option.value&&option.value===first.value;
@@ -2383,7 +2399,7 @@
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
     var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();if(!formAccess('form')||!vf.reportValidity())return;
       if(formClosed(state.data.config)||(state.role!=='admin'&&!formAccepting(state.data.config))){notice('Le formulaire est fermé.','error');return;}
-      var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work,brunchAvailable:vf.elements['brunchAvailable'+i].checked};});
+      var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){const v=vf.elements['vehicle'+i];if(v)return v.checked?{date:x.dataset.choiceDate,first:v.value,second:'',work:false,confirmWork:false,brunchAvailable:false}:null;var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work,brunchAvailable:vf.elements['brunchAvailable'+i].checked};}).filter(Boolean);
       try{checkChoices(state.data,state.data.people.find(p=>p.id===formPerson),choices);}catch(error){notice(error.message,'error');return;}
       var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
         const saved=result?.row;
@@ -2794,6 +2810,9 @@
     function put(k,value){value=Object.assign({},value,{id:value.id||'demo-'+Transport.requestId(),version:1});d[k]=(d[k]||[]).filter(function(x){return x.id!==value.id;}).concat([value]);return value;}
     if(action==='save'){
       if(p.collection==='terrain')RunnerOperational.apply(d,{id:selfPersonId()},{...p.row,type:'post'},p.row.id,[],new Date(appNow()).toISOString());
+      if(p.collection==='people'&&p.row.wednesday===false){
+        for(const f of d.forms||[])if(currentForm(f,d,p.row.id))f.choices=(f.choices||[]).filter(c=>!before71(c));
+      }
       row=put(p.collection,p.row);
     }
     else if(action==='remove'){d[p.collection]=(d[p.collection]||[]).filter(function(x){return x.id!==p.id;});}
