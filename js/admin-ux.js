@@ -12,7 +12,7 @@
   }
   function latest(d){return active(d,'publications').filter(p=>!p.edition||String(p.edition)===String(d.config?.year)).slice().sort((a,b)=>Number(b.number||0)-Number(a.number||0))[0];}
   function signature(d){
-    return JSON.stringify(['assignments','rotations'].map(k=>active(d,k).map(x=>[x.personId,x.shiftId,x.missionId||'',x.role||'',x.vehicleId||'',x.start||'',x.end||''].join('|')).sort()));
+    return JSON.stringify(['assignments','rotations'].map(k=>active(d,k).filter(x=>!String(x.shiftId).startsWith("br69-")).map(x=>[x.personId,x.shiftId,x.missionId||'',x.role||'',x.vehicleId||'',x.start||'',x.end||''].join('|')).sort()));
   }
   function checkSignature(d){
     var clean=x=>Object.fromEntries(Object.entries(x).filter(([k])=>!['version','updatedAt','createdAt'].includes(k)));
@@ -36,7 +36,7 @@
     ];
   }
   function diff(d){
-    var pub=latest(d),before=(pub&&pub.snapshot&&pub.snapshot.assignments||[]).filter(x=>!x.deleted),after=active(d,'assignments');
+    var pub=latest(d),before=(pub&&pub.snapshot&&pub.snapshot.assignments||[]).filter(x=>!x.deleted&&!String(x.shiftId).startsWith("br69-")),after=active(d,'assignments');
     var key=x=>[x.personId,x.shiftId,x.missionId||''].join('|');
     return {added:after.filter(a=>!before.some(b=>key(a)===key(b))),removed:before.filter(a=>!after.some(b=>key(a)===key(b)))};
   }

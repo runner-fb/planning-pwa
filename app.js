@@ -52,6 +52,7 @@
     const paths={
       home:'M3 11 12 3l9 8v10h-6v-7H9v7H3z',dashboard:'M3 3h7v10H3zM14 3h7v6h-7zM14 13h7v8h-7zM3 17h7v4H3z',
       myshifts:'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16m-12 5 3 3 5-5',
+      brunches:'M3 9h14v5a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM17 10h2a3 3 0 0 1 0 6h-2M2 22h17M6 3v3m4-4v4m4-3v3',
       planning:'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M3 15h18M9 10v11m6-11v11',
       contacts:'M6 3h14v18H6zM3 7h4M3 12h4M3 17h4M15 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0M9 17c0-4 8-4 8 0',
       team:'M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21c0-8 14-8 14 0m1-16c4 1 4 6 0 7m1 3c3 1 4 3 4 5',
@@ -71,7 +72,7 @@
     admin: [
       {title:"Pilotage",items:[["Tableau de bord","dashboard"]]},
       {title:"Préparer",items:[["Édition","setup"],["Besoins véhicules","vehicles"],["Bénévoles","team"],["Créneaux","creneaux"],["Concerts","concerts"],["Formulaire","forms"]]},
-      {title:"Organiser",items:[["Simulation","simulations"],["Planning final","planning"]]},
+      {title:"Organiser",items:[["Simulation","simulations"],["Planning final","planning"],["Brunchs","brunches"]]},
       {title:"Communiquer",items:[["Messages","messages"],["Contacts","contacts"]]}
     ],
     referent:[{title:"Sur le terrain",items:[["Accueil","home"],["Shift","terrain"],["Équipe","team"],["Véhicules","vehicles"]]}],
@@ -99,6 +100,7 @@
     dashboard: ["PILOTAGE DE L’ÉDITION", "Tableau de bord", "Avancement réel, indicateurs et prochaines actions."],
     home: ["MON FESTIVAL", "Accueil", "L'essentiel de ton engagement, disponible hors ligne."],
     myshifts: ["MON ENGAGEMENT", "Mes créneaux", "Tes missions, tes rôles et tes horaires."],
+    brunches: ["ORGANISER", "Brunchs", "Horaires et affectations en complément du planning."],
     planning: ["ORGANISER", "Planning final", "Publication, modifications et prise de connaissance."],
     contacts: ["CARNET D'ÉQUIPE", "Contacts", "Les personnes utiles pendant le festival."],
     team: ["ÉQUIPE", "Bénévoles", "Fiches, contraintes, groupes et accès de l'édition."],
@@ -438,7 +440,7 @@
     var groups = NAV_GROUPS[state.role] || NAV_GROUPS.benevole;
     var current = state.page;
     var make = function(it, cls) {
-      var active = (current===it[1]&&!state.adminVehicleView) || (it[1]==='prepare'&&state.role==='admin'&&!state.adminVehicleView&&['setup','vehicles','team','creneaux','concerts','forms'].includes(current));
+      var active = ((current===it[1]||current==='brunches'&&it[0]==='Organiser'&&it[1]==='simulations')&&!state.adminVehicleView) || (it[1]==='prepare'&&state.role==='admin'&&!state.adminVehicleView&&['setup','vehicles','team','creneaux','concerts','forms'].includes(current));
       return '<button type="button" class="'+(cls||'nav-link')+(active?' active':'')+'" data-page="'+it[1]+'"'+
         (active?' aria-current="page"':'')+'><span class="nav-icon" aria-hidden="true">'+
         navIcon(it[1])+
@@ -530,7 +532,7 @@
 
   // Les référents consultent leurs affectations. Seuls les bénévoles saisissent leurs disponibilités.
   function formAccess(page){
-    if(page==='forms')return state.role==='admin';
+    if(page==='forms'||page==='brunches')return state.role==='admin';
     if(page!=='form')return true;
     return state.role==='benevole'||(state.role==='admin'&&!!state.editFormPerson);
   }
@@ -638,6 +640,7 @@
     if (p === "planning") return renderPlanning(c, d);
     if (p === "simulations") return renderSimulationPage(c,d);
     if (p === "forms") return renderFormsPage(c,d);
+    if (p === "brunches") return renderBrunches(c,d);
     if (p === "contacts") return renderContacts(c, d);
     if (p === "terrain") return renderTerrain(c, d);
     if (p === "form") return renderVolunteerForm(c, d);
@@ -1269,6 +1272,94 @@
   function formAccepting(cfg){
     return cfg.formOpen&&Number.isFinite(Date.parse(cfg.closeAt))&&!formClosed(cfg);
   }
+  function renderBrunches(c,d){
+    if(state.role!=='admin')return;
+    const B=RunnerBrunch,P=RunnerPlanning,pub=P.latest(d),snap=B.published(d),days=B.days(d);
+    const rows=B.list(d).slice().sort((a,b)=>period(a)[0]-period(b)[0]);
+    const base={base:d.config.draftRevision,baseId:pub?.id||''};
+    const names=ids=>ids.map(id=>esc(personLabel(id))).join(', ');
+    const when=r=>esc(friendlyDay(r.date)+' · '+r.start+'–'+r.end);
+    const live=r=>snap.shifts.find(sh=>sh.id===r.id);
+    const before=r=>P.roster(snap,r.id);
+    const same=r=>live(r)&&B.same(r,live(r))&&before(r).length===r.members.length&&r.members.every(id=>before(r).includes(id));
+    const action=(command,label,i,main=false)=>'<button type="button" class="button '+(main?'primary':'secondary')+'" data-brunch="'+command+'" data-index="'+i+'">'+label+'</button>';
+    const heading=pub?'Planning '+(pub.mode==='draft'?'provisoire':'définitif')+' publié':'Planning en préparation';
+    c.innerHTML=card('Brunchs supplémentaires',
+      '<p>Tu peux choisir les bénévoles plus tard. Chacun garde son créneau habituel.</p><div role="status" data-brunch-status></div>'+
+      (days.length?action('new','Créer un brunch','',true):'<p>Crée d’abord les journées du festival.</p>'+uxButton('Voir les créneaux','creneaux'))+
+      '<p class="muted">'+heading+' · '+(pub?'Publie chaque brunch séparément pour prévenir les personnes concernées.':'Après la première publication du planning, reviens ici pour publier chaque brunch.')+'</p>')+
+      rows.map((r,i)=>{
+        const sh=live(r),unchanged=same(r);
+        const status=unchanged?'Publié':sh?'Modifications à publier':r.members.length?'Brouillon':'Équipe à choisir';
+        return card(when(r),'<span class="badge">'+status+'</span><p>'+(r.members.length?'<b>Équipe du brunch</b><br>'+names(r.members):'Aucun bénévole affecté.')+'</p>'+
+          (sh&&!unchanged?'<p class="muted">Actuellement publié<br>'+when(sh)+'<br>'+names(before(r))+'</p>':'')+
+          '<div class="brunch-actions">'+action('edit',r.members.length?'Modifier les horaires ou l’équipe':'Affecter des bénévoles',i,!r.members.length)+
+          (pub&&!unchanged&&r.members.length?action('publish',sh?'Publier les modifications':'Publier ce brunch',i,true):'')+
+          (sh?action('cancel','Annuler le brunch publié',i):action('remove','Supprimer le brouillon',i))+'</div>');
+      }).join('')+uxButton('Voir le planning','planning');
+    wireNav();
+    function send(fields,message){
+      return onlineAction('runnerBrunch',{...base,...fields}).then(()=>{
+        const status=c.querySelector('[data-brunch-status]');
+        if(status)status.textContent=(state.testMode?'Exercice sans envoi · ':'')+message;
+      });
+    }
+    function edit(r={members:[]}){
+      const label=date=>{const n=B.volunteers(d,date).length;return friendlyDay(date)+' · '+n+' volontaire'+(n>1?'s':'');};
+      runnerDialog(r.id?'Modifier le brunch':'Créer un brunch',
+        '<div class="brunch-fields"><label>Journée du festival<select required name="date"><option value="">Choisir le jour</option>'+
+        options(days.map(id=>({id})),r.date,x=>label(x.id))+'</select></label>'+
+        '<div class="brunch-time">'+['start','end'].map((k,i)=>'<label>'+(i?'Fin':'Début')+'<input type="time" required min="06:00" name="'+k+'" value="'+esc(r[k]||'')+'"></label>').join('')+'</div>'+
+        '<p>Équipe facultative à cette étape. Seule la publication prévient les bénévoles.</p>'+
+        '<div data-brunch-team></div><p role="alert" data-brunch-error></p></div>',
+        'Enregistrer le brouillon',f=>{
+          const next=read();
+          try{B.check(d,next);}catch(e){error.textContent=e.message;throw e;}
+          return send({...next,command:'save'},'Brunch enregistré en brouillon.');
+        });
+      const f=$('#runnerDialogForm'),team=f.querySelector('[data-brunch-team]'),error=f.querySelector('[data-brunch-error]');
+      const read=()=>({id:r.id,date:f.elements.date.value,start:f.elements.start.value,end:f.elements.end.value,
+        members:Array.from(team.querySelectorAll('input:checked'),x=>x.value)});
+      let previous=r.date,checked=r.members;
+      function draw(){
+        const x=read();
+        error.textContent='';
+        if(x.date!==previous)checked=[];
+        previous=x.date;
+        const people=B.volunteers(d,x.date).sort((a,b)=>personLabel(a.id).localeCompare(personLabel(b.id),'fr'));
+        const ready=x.start&&x.end&&x.start<x.end&&x.start>='06:00';
+        if(!x.date){team.innerHTML='';return;}
+        const missing=r.members.filter(id=>!people.some(p=>p.id===id));
+        team.innerHTML='<h3>Volontaires du jour</h3>'+
+          (missing.length?'<p class="notice">Retrait du brouillon pour ce jour · '+names(missing)+'</p>':'')+
+          (!people.length?'<p>Personne n’a coché la case brunch pour cette journée.</p>':!ready?'<p>Renseigne les deux horaires pour vérifier les disponibilités.</p>':
+          people.map(p=>{
+            const busy=B.booked(d,x,p.id);
+            const slots=snap.shifts.filter(s=>s.id!==r.id&&s.date===x.date&&P.roster(snap,s.id).includes(p.id));
+            const detail=busy?'Chevauchement · '+busy.start+'–'+busy.end:slots.length?'Déjà prévu · '+slots.map(s=>s.start+'–'+s.end).join(', '):'Aucun autre créneau publié';
+            return '<label class="brunch-person"><input type="checkbox" name="members" value="'+esc(p.id)+'"'+(checked.includes(p.id)?' checked':'')+(busy&&!checked.includes(p.id)?' disabled':'')+'><span>'+esc(personLabel(p.id))+'<small>'+esc(detail)+'</small></span></label>';
+          }).join(''));
+      }
+      f.onchange=e=>{if(e.target.name==='members'){checked=read().members;error.textContent='';}else draw();};
+      draw();
+    }
+    function confirm(r,command){
+      const remove=command==='remove',cancel=command==='cancel';
+      if(remove)return runnerDialog('Supprimer ce brouillon ?','<p>'+when(r)+'</p><p>Le planning reste inchangé.</p>','Supprimer',()=>send({command,id:r.id},'Brouillon supprimé.'));
+      if(!cancel)B.check(d,r);
+      const source=B.update(d,cancel?{...r,members:[]}:r);
+      const preview=P.publish({...d,config:{...d.config},publications:[pub]},{id:selfPersonId()},{mode:pub.mode,baseId:pub.id},'preview',new Date(appNow()).toISOString(),source);
+      const title=cancel?'Annuler ce brunch ?':'Publier ce brunch ?';
+      const review='<p><b>'+when(cancel?live(r):r)+'</b></p>'+(cancel?'':'<p>Équipe du brunch<br>'+names(r.members)+'</p>')+
+        '<p>Seules les personnes suivantes recevront une demande de validation pour les journées modifiées.</p><p><b>'+names(preview.affectedIds)+'</b></p>'+
+        '<p>Les créneaux habituels et les autres brouillons restent inchangés.</p>';
+      runnerDialog(title,review,cancel?'Confirmer l’annulation':'Publier et prévenir',()=>send({command,id:r.id},cancel?'Brunch annulé.':'Brunch publié.'));
+    }
+    c.querySelectorAll('[data-brunch]').forEach(b=>b.onclick=()=>{
+      const k=b.dataset.brunch,r=rows[b.dataset.index];
+      try{if(k==='new'||k==='edit')edit(r);else confirm(r,k);}catch(e){notice(e.message,'error');}
+    });
+  }
   function brunchRoster(d,people){
     const days=new Map();
     for(const person of people){
@@ -1289,7 +1380,7 @@
     var ps=AdminUX.people(d).filter(function(p){return p.role!=='referent';}),received=new Set(((d.responseStats||{}).receivedIds||[]).map(String)),known=Array.isArray((d.responseStats||{}).receivedIds),count=ps.filter(function(p){return received.has(String(p.id));}).length;
     var rows=ps.map(function(p){return listRow(personLabel(p.id),received.has(String(p.id))?'Réponse reçue':known?'Sans réponse':'État non synchronisé');}).join('');
     c.innerHTML=card('1. Édition','<form id="formSettings" class="form-grid"><label>Clôture des réponses<input name="closeAt" type="datetime-local" value="'+esc(value)+'" required></label><label class="check"><input name="formOpen" type="checkbox" '+(cfg.formOpen?'checked':'')+'>Ouvert aux bénévoles</label><details class="full"><summary>Éditer les questions</summary><p class="muted">Tu peux modifier tous les intitulés. Les créneaux, les concerts et les réponses sont conservés.</p>'+Object.keys(q).map(function(k){return '<label>'+esc(({title:'Titre du formulaire',first:'Choix 1',second:'Choix 2',work:'Impératif (un seul choix)',brunch:'Disponibilité pour le brunch',concerts:'Concerts',partners:'Coéquipiers',note:'Mot de fin'})[k])+'<input data-question="'+k+'" maxlength="300" required value="'+esc(q[k])+'"></label>';}).join('')+'</details><details class="full"><summary>Éditer le mail</summary><label>Objet<input name="mailSubject" maxlength="200" required value="'+esc(cfg.formMailSubject||'Beauregard — formulaire ouvert')+'"></label><label>Texte du mail<textarea name="mailBody" rows="6" required>'+esc(cfg.formMailBody||'Bonjour {Prénom},\nMerci de renseigner tes préférences pour le festival.')+'</textarea></label><p class="muted">{Prénom} et {Nom} sont personnalisés. La date de clôture et le lien du formulaire sont ajoutés automatiquement.</p></details><button class="button secondary" type="button" id="previewQuestions">Aperçu bénévole</button><button class="button primary" type="submit">Enregistrer l’édition</button></form><p id="formDirty" role="status" hidden>Enregistre tes modifications avant l’envoi ou la relance.</p><button class="button secondary" id="openFormSend">Envoyer le formulaire</button>')+
-      card('2. Réponses','<p>'+ (known?count+' / '+ps.length+' réponses reçues':'Réponses à synchroniser')+'</p><progress max="'+Math.max(ps.length,1)+'" value="'+count+'"></progress><details><summary>Voir les réponses par bénévole</summary>'+rows+'</details>'+brunchRoster(d,ps))+
+      card('2. Réponses','<p>'+ (known?count+' / '+ps.length+' réponses reçues':'Réponses à synchroniser')+'</p><progress max="'+Math.max(ps.length,1)+'" value="'+count+'"></progress><details><summary>Voir les réponses par bénévole</summary>'+rows+'</details>'+brunchRoster(d,ps)+uxButton('Gérer les brunchs','brunches'))+
       card(formClosed(cfg)?'3. Consultation':'3. Correction','<label>Bénévole<select id="formPerson">'+options(ps,state.editFormPerson,function(p){return [p.firstName,p.lastName].join(' ');})+'</select></label><button class="button secondary" id="editFormReply">'+(formClosed(cfg)?'Consulter la réponse</button>':'Consulter / corriger la réponse</button><p class="muted">Les corrections enregistrées sont utilisées pour la prochaine simulation.</p>'))+
       card('4. Relance','<p>'+(known?(ps.length-count)+' bénévole(s) sans réponse.':'Synchronise les réponses avant de relancer.')+'</p><button class="button secondary" id="openFormReminder" '+(!known?'disabled':'')+'>Choisir les personnes à relancer</button><details><summary>Historique des envois</summary>'+(d.deliveries||[]).filter(function(x){return x.kind==='form';}).slice().sort(function(a,b){return String(b.at).localeCompare(String(a.at));}).map(function(x){return listRow(personLabel(x.personId),x.status+(x.error?' · '+x.error:''),new Date(x.at).toLocaleDateString('fr-FR'));}).join('')+'</details>')+
       card('Avancement et validation','<p>'+count+' / '+ps.length+' réponses · '+(cfg.formsChecked?'Étape validée':'Étape à valider')+'</p><button class="button secondary" id="validateForms" '+(!known?'disabled':'')+'>'+(cfg.formsChecked?'Rouvrir cette étape':'Valider cette étape')+'</button>');
@@ -1596,6 +1687,7 @@
   function renderHome(c,d) {
     var ref=state.role==='referent', now=appNow(), ids=personalAssignments(d).map(function(a){return a.shiftId;});
     var shifts=activeRows(d,'shifts').filter(function(s){return ref||ids.includes(s.id);}).sort(function(a,b){return period(a)[0]-period(b)[0];});
+    if(!ref)shifts=shifts.concat(shiftsFor(d,selfPersonId()).filter(x=>RunnerBrunch.extra(x.id))).sort((a,b)=>period(a)[0]-period(b)[0]);
     var current=shifts.find(function(s){var p=period(s);return p[0]<=now&&now<p[1];}), next=shifts.find(function(s){return period(s)[0]>now;}), chosen=current||(!ref&&next), body='';
     if(current)body=ref?'<button class="br-countdown" data-terrain-shift="'+esc(current.id)+'"><span>Relève <b>dans '+esc(durationText(period(current)[1]-now))+'</b></span><span aria-hidden="true">›</span></button>':'<p><strong>En poste jusqu’à '+esc(current.end)+'</strong></p>';
     else if(!ref&&next){
@@ -2586,6 +2678,15 @@
     var days=Array.from(new Set(slots.map(function(s){return s.date;}))).sort(),vehicles=activeRows(d,'vehicles');
     days.forEach(function(day,di){var daily=slots.filter(function(s){return s.date===day&&!s.brunch;});if(!daily.length)daily=slots.filter(function(s){return s.date===day;});daily.forEach(function(sh,i){ps.filter(function(p,n){return (n+di)%daily.length===i;}).forEach(function(p,n){var role=p.driverOnly||p.noLoader?'Conducteur':n%2?'Chargeur':'Conducteur',v=vehicles.length?vehicles[n%vehicles.length]:null;d.assignments.push({id:'demo-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id});d.rotations.push({id:'demo-r-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id,start:sh.start,end:sh.end,role:role,vehicleId:role==='Conducteur'&&vehicles[Math.floor(n/2)]?vehicles[Math.floor(n/2)].id:''});});});});
     d.config=Object.assign({},d.config,{validated:true});
+    if(!referenceTraining()){
+      const sample=ps.filter(p=>p.role==='benevole'&&p.id!==selfPersonId()&&!submittedForm(d,p.id)).slice(0,4);
+      for(const p of sample){
+        const choices=days.map(date=>({date,brunchAvailable:true,first:slots.find(sh=>sh.date===date)?.id,second:slots.filter(sh=>sh.date===date)[1]?.id}));
+        d.forms.push({id:'demo-form-'+p.id,personId:p.id,edition:d.config.year,status:'Reçu',choices});
+      }
+      const receivedIds=d.forms.filter(f=>submittedForm(d,f.personId)).map(f=>f.personId);
+      d.responseStats={receivedIds,received:receivedIds.length};
+    }
     if(referenceTraining()){
       // Trois navettes par créneau. Aucun conducteur sans navette.
       for(const sh of slots){
@@ -2645,6 +2746,11 @@
     else if(action==='planningChecks'){return {checks:[{id:'demo-not-production',level:'info',message:'Version test : les contrôles métier de production ne sont pas exécutés.'}]};}
     else if(action==='validate'){d.config.validated=true;}
     else if(action==='reopen'){d.config.validated=false;}
+    else if(action==='runnerBrunch'){
+      if(state.role!=='admin')throw Error('Accès réservé à l’administration.');
+      return RunnerBrunch.change(d,p,Transport.requestId(),appNow(),null,(opts,source)=>
+        RunnerPlanning.publish(d,{id:selfPersonId()},opts,'demo-'+Transport.requestId(),new Date(appNow()).toISOString(),source));
+    }
     else if(action==='runnerDuty'){
       if(state.role!=='admin')throw Error('Accès réservé à l’administration.');
       Object.assign(d.config,RunnerDuties.change(d,p,Transport.requestId()),{validated:false,phase:'En cours de correction'});
@@ -2762,7 +2868,7 @@
       'Publier le planning '+stage,f=>onlineAction('publish',{mode,baseId:pub?.id||'',acceptedChecks:f.elements.acceptAlerts?.checked?warnings.map(i=>i.id):[],draftRevision:state.data.config.draftRevision||state.data.config.runnerDraft?.revision,deadline:f.deadline.value?new Date(f.deadline.value).toISOString():'',reminderHours:Number(f.hours.value),reason:f.reason.value}));
   }
   function renderPlanning(c,d){
-    if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);dutyPanel(c,d);const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
+    if(state.role==='admin'&&state.reviewPage==='work'){renderWorkingPlanning(c,d);dutyPanel(c,d);c.insertAdjacentHTML('afterbegin',uxButton('Gérer les brunchs','brunches'));wireNav();const b=document.createElement('button');b.className='button secondary';b.textContent='Voir le planning publié et le suivi';b.onclick=()=>{state.reviewPage='track';render();};c.prepend(b);return;}
     RunnerPlanningUI.mount(c,d,{esc,period,notice,testMode:state.testMode,role:state.role,me:selfPersonId(),act:onlineAction,page:state.reviewPage||'all',filter:state.reviewFilter,
       setFilter:f=>state.reviewFilter=f,setPage:p=>{state.reviewPage=p;saveScreen();},day:friendlyDay,dialog:runnerDialog,
       openOnce:(id,fn)=>{
@@ -2776,7 +2882,11 @@
         const work=state.role==='admin',stage=!pub?'En préparation':d.config.validated?d.config.phase||'Planning publié':'En cours de correction';
         box.innerHTML='<h3>Gestion du planning</h3><p>'+esc(stage)+'</p>'+(work?'<button class="button secondary" data-work>Ouvrir le planning de travail</button>':'')+'<button class="button secondary" data-draft>Modifier une affectation en brouillon</button>'+
           ((!pub||pub.mode==='draft')?'<button class="button secondary" data-publish="draft">Publier le planning provisoire</button>':'')+'<button class="button primary" data-publish="final">Publier le planning définitif</button>';host.append(box);
-        if(work)dutyPanel(host,d);
+        if(work){
+          dutyPanel(host,d);
+          box.insertAdjacentHTML('beforeend',uxButton('Gérer les brunchs','brunches'));
+          box.querySelector('[data-page="brunches"]').onclick=()=>go('brunches');
+        }
         if(work)box.querySelector('[data-work]').onclick=()=>{state.reviewPage='work';render();};
         box.querySelector('[data-draft]').onclick=()=>editDraft(d);
         box.querySelectorAll('[data-publish]').forEach(b=>b.onclick=()=>publicationReview(b.dataset.publish));
