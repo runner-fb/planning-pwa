@@ -116,7 +116,7 @@ test('Test admin le 1er juin à midi, collecte vierge et isolée du festival, m�
     if(i===1)next();
   }
   assert.match(q('#volunteerForm').textContent,/Conflit avec Minuit Bleu/);
-  assert.match(q('#volunteerForm').textContent,/en attente de réponses/);
+  assert.doesNotMatch(q('#volunteerForm').textContent,/en attente de réponses|Ton binôme a choisi/);
   q('[name=brunchAvailable2]').checked=true;next();next();
   q('#volunteerForm button[type=submit]').click();
   for(let i=0;i<20&&q('#volunteerForm');i++)await settle();

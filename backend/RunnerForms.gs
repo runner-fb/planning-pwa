@@ -50,10 +50,10 @@ function runnerGroup71_(s,id){
   for(const sh of s.shifts.filter(sh=>BG.active(sh)&&!sh.brunch)){
     let conflict=false,pending=false;
     for(const {p,f} of replies){
-      if(sh.day==='mercredi'&&!p.wednesday){conflict=true;continue;}
+      if(sh.day==='mercredi'&&!p.wednesday)continue;
       if(!f){pending=true;continue;}
       const c=(f.choices||[]).find(c=>c.date===sh.date);
-      if(!c||![c.first,c.second].includes(sh.id))conflict=true;
+      if(c?.first&&![c.first,c.second].includes(sh.id))conflict=true;
     }
     result[sh.id]=conflict?'conflict':pending?'pending':'ok';
   }
