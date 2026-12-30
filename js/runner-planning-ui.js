@@ -63,14 +63,26 @@
        'Envoyer ma demande',f=>act('runnerRequest',{publicationId:pub.id,shiftId:f.elements.shift.value,note:f.elements.note.value}).then(()=>ctx.notice('Ta demande a été envoyée aux référents.')));
    }
    function review(){
-     const entries=Object.entries(r.days),n=entries.filter(([,v])=>v.state!=='pending').length;
-     return button('‹ Mes demandes','requests')+'<h2>'+(r.urgent&&!r.sentAt?'Ton planning a été modifié':'Ton planning '+stage)+'</h2><p>Vérifie tes créneaux et découvre avec qui tu vas travailler. Si quelque chose ne te convient pas, signale-le-nous directement.</p><p>'+n+' / '+entries.length+' journées examinées'+(r.sentAt?' · Réponses transmises':'')+'</p>'+
-       entries.sort().map(([date,v])=>{
-         const tag=attr('date',date),shifts=(v.after||[]).map(x=>snap.shifts.find(sh=>sh.id===x.shiftId)).filter(Boolean);
-         return '<section class="card"><h3>'+e(ctx.day(date))+'</h3><p>'+({pending:'À valider',ok:'Validé',problem:'Problème signalé'}[v.state])+'</p>'+
-         (v.changed?'<h4>Ancienne affectation</h4>'+describe(v.before)+'<h4>Nouvelle affectation</h4>'+describe(v.after)+(v.reason?'<p>'+e(v.reason)+'</p>':''):'')+shifts.map(sh=>block(sh,true)).join('')+(v.note?'<p>'+e(v.note)+'</p>':'')+
-         (r.sentAt||v.locked?'':button(v.changed?'J’ai pris connaissance et je valide':'Je valide '+(shifts.length>1?'mes créneaux':'mon créneau'),'ok',tag,true)+button('Je souhaite signaler un problème','problem',tag))+'</section>';}).join('')+
-       (!r.sentAt&&entries.length===n?button('Transmettre mes réponses','send','',true):'');
+     const entries=Object.entries(r.days).sort(([a],[b])=>a.localeCompare(b));
+     const todo=entries.filter(([,v])=>v.state==='pending');
+     const done=entries.filter(([,v])=>v.state!=='pending');
+     function dayCard([date,v]){
+       const tag=attr('date',date),shifts=(v.after||[]).map(x=>snap.shifts.find(sh=>sh.id===x.shiftId)).filter(Boolean);
+       const editable=!r.sentAt&&!v.locked;
+       const details=(v.changed?'<h4>Ancienne affectation</h4>'+describe(v.before)+'<h4>Nouvelle affectation</h4>'+describe(v.after)+(v.reason?'<p>'+e(v.reason)+'</p>':''):'')+
+         shifts.map(sh=>block(sh,true)).join('')+(v.note?'<p class="message-body">'+e(v.note)+'</p>':'')+
+         (editable?button(v.changed?'J’ai pris connaissance et je valide':'Je valide '+(shifts.length>1?'mes créneaux':'mon créneau'),'ok',tag,true)+button('Je souhaite signaler un problème','problem',tag):'');
+       if(v.state==='pending')return '<section class="card review-todo" '+tag+'><h3>'+e(ctx.day(date))+'</h3><p>À valider</p>'+details+'</section>';
+       return '<details class="review-done" '+tag+'><summary>'+e(ctx.day(date))+' · '+(v.state==='ok'?'Validé':'Problème signalé')+(editable?' · Modifier':'')+'</summary>'+details+'</details>';
+     }
+     return button('‹ Mes demandes','requests')+'<h2>'+(r.urgent&&!r.sentAt?'Ton planning a été modifié':'Ton planning '+stage)+'</h2>'+
+       '<div data-review-progress tabindex="-1" role="status"><strong>'+done.length+' / '+entries.length+(entries.length===1?' jour traité':' jours traités')+'</strong>'+
+       '<progress value="'+done.length+'" max="'+Math.max(entries.length,1)+'" aria-label="Jours traités"></progress>'+
+       (todo.length?'<p>Vérifie chaque jour puis valide tes horaires ou signale un problème. Tu pourras revoir tes réponses avant de les transmettre.</p>':
+       '<p>Tu as répondu pour chaque jour. Il te reste à transmettre tes réponses.</p>')+'</div>'+
+       todo.map(dayCard).join('')+
+       (done.length?'<details data-fold class="card review-recap"><summary>Revoir mes réponses ('+done.length+')</summary>'+done.map(dayCard).join('')+'</details>':'')+
+       (!r.sentAt&&done.length&&!todo.length?button('Transmettre mes réponses','send','',true):'');
    }
    const statuses=['Validé','Problème signalé','Réponse partielle','Consulté','Non consulté'];
    function tracking(){
@@ -100,7 +112,29 @@
      if(manager&&['all','track'].includes(page))ctx.management(body);
      const f=host.querySelector('[data-filter]');if(f)f.onchange=()=>{filter=f.value;ctx.setFilter(filter);draw();};
    }
-   function respond(command,fields){return act('runnerReview',{publicationId:r.publicationId,revision:r.revision,command,...fields});}
+   async function respond(command,fields){
+     const progressBox=host.querySelector('[data-review-progress]');
+     const controls=command==='open'?[]:[...host.querySelectorAll('[data-do=ok],[data-do=problem],[data-do=send]')];
+     let result;
+     try{
+       controls.forEach(b=>b.disabled=true);
+       if(controls.length&&progressBox)progressBox.setAttribute('aria-busy','true');
+       result=await act('runnerReview',{publicationId:r.publicationId,revision:r.revision,command,...fields});
+     }finally{
+       controls.forEach(b=>b.disabled=false);
+       if(controls.length&&progressBox)progressBox.removeAttribute('aria-busy');
+     }
+     if(command==='ok'||command==='problem'){
+       // Ne déplacer le focus qu’après synchronisation, jamais sur une réponse encore à confirmer.
+       requestAnimationFrame(()=>{
+         const progress=host.querySelector('[data-review-progress]');
+         if(!progress||host.querySelector('.review-todo[data-date="'+CSS.escape(fields.date)+'"]'))return;
+         progress.focus({preventScroll:true});
+         progress.scrollIntoView({block:'start',behavior:'instant'});
+       });
+     }
+     return result;
+   }
    host.onclick=async ev=>{
      const b=ev.target.closest('[data-do]');if(!b||!host.contains(b)||b.disabled)return;
      const cmd=b.dataset.do,date=b.dataset.date,pid=b.dataset.person;
@@ -111,7 +145,7 @@
        if(['all','requests','review','track'].includes(cmd)){ctx.setPage(cmd);page=cmd;draw();if(r && !r.openedAt && role!=='admin')ctx.openOnce(r.publicationId,()=>respond('open',{}));return;}
        if(cmd==='problem'){
          const day=r.days[date],options=[...new Set(day.before.concat(day.after).map(x=>x.shiftId))];
-         ctx.dialog('Signaler une difficulté','<label>Créneau<select name="shift"><option value="">Toute la journée</option>'+options.map(id=>'<option value="'+e(id)+'">'+e(slotLabel(id))+'</option>').join('')+'</select></label><label>Explique ta difficulté<textarea name="note" maxlength="1000" required>'+e(day.note||'')+'</textarea></label>',
+         ctx.dialog('Signaler une difficulté','<label>Créneau<select name="shift"><option value="">Toute la journée</option>'+options.map(id=>'<option value="'+e(id)+'"'+(id===day.shiftId?' selected':'')+'>'+e(slotLabel(id))+'</option>').join('')+'</select></label><label>Explique ta difficulté<textarea name="note" maxlength="1000" required>'+e(day.note||'')+'</textarea></label>',
            'Enregistrer',(f)=>respond('problem',{date,note:f.elements.note.value,shiftId:f.elements.shift.value}));return;
        }
        if(cmd==='ok'||cmd==='send'){await respond(cmd,{date});if(cmd==='send')ctx.notice('Tes réponses ont bien été transmises.');}

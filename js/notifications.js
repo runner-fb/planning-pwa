@@ -3,7 +3,7 @@ const RunnerAlerts=(()=>{
   'use strict';
   const labels={
     planning:['Planning','Publication, modification à valider et relance.'],
-    messages:['Messages importants','Messages importants ou urgents qui te concernent.'],
+    messages:['Messages importants','Annonces à toute l’équipe et messages qui te concernent.'],
     shifts:['Avant mon shift','Environ 30 minutes avant le début prévu au planning définitif.'],
     vehicles:['Véhicules bloqués','Un contrôle non signé est inactif depuis 10 minutes.']
   };
@@ -24,21 +24,59 @@ const RunnerAlerts=(()=>{
   const get=key=>{try{return localStorage.getItem(key)||''}catch(_){return ''}};
   const set=(key,v)=>{try{if(v)localStorage.setItem(key,v);else localStorage.removeItem(key)}catch(_){}};
   const subscribed=()=>get(marker);
+  // Le service worker doit pouvoir filtrer une livraison retardée même sans réseau.
+  // Aucun code, identifiant de personne ou jeton de connexion dans ce cache.
+  const generalKey='runner-general-v68';
+  const bindingKey='runner-binding-v68';
+  const generalOff=document.querySelector('#runnerGeneralOff');
+  let writing=Promise.resolve();
+  function storeBinding(binding,expires,general){
+    set(generalKey,general?'1':'');set(bindingKey,binding||'');
+    if(generalOff)generalOff.hidden=!general;
+    const record=JSON.stringify({binding,expires:Date.parse(expires)||0,general});
+    writing=writing.then(async()=>{
+      if(!window.caches)return;
+      const cache=await caches.open('runner-alerts-v68');
+      await cache.put(new URL('./.runner-notifications',location.href),new Response(record));
+    }).catch(()=>{});
+    return writing;
+  }
+  if(generalOff){
+    generalOff.hidden=!get(generalKey);
+    generalOff.onclick=async()=>{
+      generalOff.disabled=true;
+      try{
+        const sub=await (await managerPhone()).getSubscription();
+        if(sub)await sub.unsubscribe();
+        const key=get('runner-active-prefs-v68');
+        if(key)set(key,'');
+        set(marker,'');set('runner-active-prefs-v68','');
+        await storeBinding('','',false);
+      }catch(_){generalOff.textContent='Réessayer de désactiver les annonces';}
+      finally{generalOff.disabled=false;}
+    };
+  }
   function hasSeen(id){
     if(get(intro)||get('runner-alerts-intro-v1:'+id)||subscribed()||window.Notification?.permission==='denied')return true;
     try{for(let i=0;i<localStorage.length;i++)if(localStorage.key(i)?.startsWith('runner-alerts-intro-v1:'))return true;}catch(_){}
     return false;
   }
-  function remember(enabled,prefs){
+  function remember(enabled,prefs,binding){
     if(!context)return;
     set(marker,enabled?context.expires:'');
-    if(enabled&&prefs&&context.userId)set(prefKey(context.userId),JSON.stringify(prefs));
+    if(enabled&&prefs&&context.userId){
+      set(prefKey(context.userId),JSON.stringify(prefs));
+      set('runner-active-prefs-v68',prefKey(context.userId));
+      if(binding)storeBinding(binding,context.expires,prefs.messages===true);
+    }
     button.classList.toggle('ra-on',enabled);
   }
   function show(role,test,openFleet,userId){
     button.hidden=test||!['admin','referent','benevole'].includes(role);
     const expires=Transport.session?.()?.expires;
     if(button.hidden){context=null;if(dialog.open)dialog.close();return;}
+    if(get(bindingKey)&&get('runner-active-prefs-v68')!==prefKey(userId))
+      storeBinding(get(bindingKey),'',!!get(generalKey));
     context={role,openFleet,expires,userId};
     button.classList.toggle('ra-on',!!expires&&subscribed()===expires&&window.Notification?.permission==='granted');
     if(expires&&userId)restore(context);
@@ -56,15 +94,15 @@ const RunnerAlerts=(()=>{
       if(!valid())return;
       let info=await api('status',{endpoint:sub?.endpoint||''});
       if(!valid())return;
-      if(!info.enabled&&prefs){
+      if((!info.enabled||!info.binding)&&prefs){
         const previous=JSON.parse(prefs);
         const permitted=Object.fromEntries(Object.keys(info.prefs).map(k=>[k,previous[k]===true]));
         if(!Object.values(permitted).some(Boolean))return;
         if(!sub)sub=await subscribe(manager,info,null);
         if(!valid()||get(prefKey(owner.userId))!==prefs)return;
-        info=await api('enable',{subscription:sub.toJSON(),prefs:permitted});
+        info=await api('enable',{deviceAlerts:true,subscription:sub.toJSON(),prefs:permitted});
       }
-      if(valid()&&info.enabled&&sub){remember(true,info.prefs);restored=key;}
+      if(valid()&&info.enabled&&sub){remember(true,info.prefs,info.binding);restored=key;}
     }catch(_){/* Hors connexion, réessayer à la prochaine ouverture ou avec la cloche. */}
     finally{if(pendingRestore===key)pendingRestore='';}
   }
@@ -81,11 +119,20 @@ const RunnerAlerts=(()=>{
     return reg.pushManager;
   };
   async function release(){
-    const tokenDate=Transport.session?.()?.expires;
-    if(subscribed()&&subscribed()===tokenDate){
-      remember(false);
-      try{const item=await (await managerPhone()).getSubscription();if(item&&!subscribed())await item.unsubscribe()}catch(_){}
-    }
+    const current=subscribed(),binding=get(bindingKey),general=!!get(generalKey);
+    if(!current&&!binding)return;
+    if(context&&current&&current!==context.expires)return;
+    set(marker,'');button.classList.remove('ra-on');
+    await storeBinding(general?binding:'','',general);
+    try{
+      const reg=await navigator.serviceWorker.getRegistration();
+      const list=await reg?.getNotifications?.();
+      for(const n of list||[])if(n.tag?.startsWith('runner-')&&!n.data?.general)n.close();
+      if(!general&&!subscribed()){
+        const sub=await reg?.pushManager?.getSubscription();
+        if(sub&&!subscribed())await sub.unsubscribe();
+      }
+    }catch(_){}
   }
   function end(){
     if(dialog.open)dialog.close();sequence++;restored='';releaseDone=release();context=null;
@@ -120,18 +167,19 @@ const RunnerAlerts=(()=>{
         if(!valid())return;
         const denied=Notification.permission==='denied';
         const enabled=info.enabled&&!!sub&&Notification.permission==='granted';
-        remember(enabled,info.prefs);
+        remember(enabled,info.prefs,info.binding);
+        const activeGeneral=!enabled&&!!sub&&!!get(generalKey);
         const keys=Object.keys(labels).filter(k=>Object.hasOwn(info.prefs,k));
         const count=info.blocked;
         body.innerHTML=`${fleet&&info.manager?`<section class="ra-fleet"><strong>${Number.isInteger(count)?count===0?'Plus aucun véhicule bloqué':count+' véhicule'+(count>1?'s bloqués':' bloqué'):'État du parc indisponible'}</strong>
          ${info.manager?'<button data-cmd="fleet">Ouvrir Réception véhicules</button>':''}</section>`:''}
-         <p class="ra-state ${enabled?'active':''}">${denied?'Autorisations bloquées':enabled?'Notifications activées':'Notifications désactivées'}</p>
+         <p class="ra-state ${enabled?'active':''}">${denied?'Autorisations bloquées':enabled?'Notifications activées':activeGeneral?'Annonces générales uniquement':'Notifications désactivées'}</p>
          ${denied?'<p>Autorise les notifications de Runner dans les réglages de ton appareil ou du navigateur, puis rouvre ce panneau.</p>':`<fieldset><legend>Mes alertes</legend>${keys.map(k=>`<label>
            <span>${labels[k][0]}<small>${labels[k][1]}</small></span><input type="checkbox" name="${k}" ${info.prefs[k]?'checked':''}></label>`).join('')}</fieldset>
-         <p class="ra-privacy">Tes choix restent sur cet appareil. La déconnexion suspend tes alertes. Aucun nom, code ou numéro de plaque sur l’écran verrouillé.</p>
+         <p class="ra-privacy">Après déconnexion, seules les annonces à toute l’équipe restent actives si tu as coché « Messages importants ».</p>
          <button data-cmd="save" ${enabled?'hidden':''}>${enabled?'Enregistrer mes choix':'Activer les notifications'}</button>
          ${enabled?'<button data-cmd="test" class="ra-outline">Tester sur cet appareil</button>':''}`}
-         ${info.enabled||denied&&sub?'<button data-cmd="off" class="ra-off">Désactiver sur cet appareil</button>':''}`;
+         ${info.enabled||activeGeneral||denied&&sub?'<button data-cmd="off" class="ra-off">Désactiver sur cet appareil</button>':''}`;
         body.onchange=()=>{const save=body.querySelector('[data-cmd=save]');if(save)save.hidden=false;message('')};
         if(enabled&&info.status==='retry')message('Le dernier envoi a échoué. Un nouvel essai est prévu.',true);
       };
@@ -153,7 +201,7 @@ const RunnerAlerts=(()=>{
             message('Enregistrement…');
             sub=await subscribe(manager,info,sub);
             if(!valid())return;
-            info=await api('enable',{subscription:sub.toJSON(),prefs});
+            info=await api('enable',{deviceAlerts:true,subscription:sub.toJSON(),prefs});
             if(!valid())return;
             paint();message('Tes choix sont enregistrés.');
           }else if(cmd==='test'){
@@ -162,7 +210,10 @@ const RunnerAlerts=(()=>{
           }else if(cmd==='off'){
             message('Désactivation…');await api('disable');
             if(!valid())return;
-            set(prefKey(owner.userId),'');
+            const deviceKey=get('runner-active-prefs-v68');
+            if(deviceKey)set(deviceKey,'');
+            set(prefKey(owner.userId),'');set('runner-active-prefs-v68','');
+            await storeBinding('','',false);
             if(sub)await sub.unsubscribe().catch(()=>{});
             sub=null;info.enabled=false;paint();message('Les envois sont arrêtés sur cet appareil.');
           }

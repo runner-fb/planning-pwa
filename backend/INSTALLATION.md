@@ -30,3 +30,9 @@ de la publication, leurs identifiants réservés commencent par ref58-. Elles
 sont exclues des relèves, des simulations et du formulaire de disponibilités.
 Les rappels et validations consultent la version publiée, y compris les horaires
 commençant avant 06 h qui appartiennent à la nuit du jour choisi.
+
+## Formulaires et notifications de la version 68
+
+Dans Code.gs, utiliser RunnerForms.gs (ou sa fonction intégrée) à la place du délai de grâce. À la construction de la réponse, passer les choix à `runnerChoices68_(s,p,d.choices,action==="adminFormSubmit")` puis conserver le contrôle `BG.formIssues`. Dans `runnerQuestionLabels59_`, ajouter `brunch` aux libellés facultatifs pour les anciens clients. La propriété `brunchAvailable` appartient à la réponse du jour. Elle ne modifie ni les deux choix, ni les affectations.
+
+Déployer aussi RunnerPush.gs en conservant les deux fonctions privées du projet, le déclencheur et les clés déjà en service. Les appareils mis à jour envoient `deviceAlerts:true`. En dehors d’une session, seuls les messages importants et urgents adressés à toute l’équipe sont admis. Le jeton de session ne figure jamais dans une notification.

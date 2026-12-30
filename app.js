@@ -597,6 +597,7 @@
     }
     saveScreen();
     if(memory)document.querySelectorAll('#pageContent details:not([data-fold])').forEach(function(el,i){if(memory.open[i]===undefined)return;
+      if(el.classList.contains('review-done'))return;
       if(el.classList.contains('rv-extras')&&memory.waiting!==Array.from(el.querySelectorAll('.rv-suspended')).map(row=>row.dataset.person).join(','))return;
       el.open=memory.open[i];});
     requestAnimationFrame(function(){if(renderedView===key)window.scrollTo(0,memory?memory.y:0);});
@@ -1256,18 +1257,40 @@
   }
 
   function formQuestionLabels(){
-    const defaults={title:'Mes disponibilités',first:'Premier choix',second:'Second choix',work:'Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix',concerts:'Concerts souhaités (3 maximum)',partners:'Tu souhaites travailler avec un autre bénévole ?',note:'Un petit mot à nous laisser ?'};
+    const defaults={title:'Mes disponibilités',first:'Premier choix',second:'Second choix',work:'J’ai un impératif et je ne peux proposer qu’un seul créneau.',brunch:'Je suis disponible pour le brunch si besoin, en plus de mon créneau.',concerts:'Concerts souhaités (3 maximum)',partners:'Tu souhaites travailler avec un autre bénévole ?',note:'Un petit mot à nous laisser ?'};
     const saved=state.data.config?.formQuestions||{};
-    for(const key of Object.keys(defaults))if(saved[key])defaults[key]=saved[key];
+    for(const key of Object.keys(defaults))if(saved[key]&&!(key==='work'&&saved[key]==='Contrainte professionnelle : je confirme ne pouvoir proposer qu’un seul choix'))defaults[key]=saved[key];
     return defaults;
+  }
+  function formClosed(cfg){
+    const limit=Date.parse(cfg.closeAt);
+    return Number.isFinite(limit)&&appNow()>=limit;
+  }
+  function formAccepting(cfg){
+    return cfg.formOpen&&Number.isFinite(Date.parse(cfg.closeAt))&&!formClosed(cfg);
+  }
+  function brunchRoster(d,people){
+    const days=new Map();
+    for(const person of people){
+      const reply=submittedForm(d,person.id);
+      for(const row of reply?.choices||[]){
+        if(row.brunchAvailable!==true)continue;
+        if(!days.has(row.date))days.set(row.date,new Set());
+        days.get(row.date).add(person.id);
+      }
+    }
+    if(!days.size)return '';
+    return '<details class="brunch-list"><summary>Disponibilités pour le brunch</summary><p>En plus du créneau habituel, sans affectation automatique.</p>'+
+      [...days.keys()].sort().map(date=>'<h4>'+esc(friendlyDay(date))+' · '+days.get(date).size+'</h4><ul>'+
+      [...days.get(date)].map(personLabel).sort((a,b)=>a.localeCompare(b,'fr')).map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>').join('')+'</details>';
   }
   function renderFormsPage(c,d){
     var cfg=d.config||{},date=cfg.closeAt&&new Date(cfg.closeAt),value=date&&isFinite(date)?new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16):'',q=formQuestionLabels();
     var ps=AdminUX.people(d).filter(function(p){return p.role!=='referent';}),received=new Set(((d.responseStats||{}).receivedIds||[]).map(String)),known=Array.isArray((d.responseStats||{}).receivedIds),count=ps.filter(function(p){return received.has(String(p.id));}).length;
     var rows=ps.map(function(p){return listRow(personLabel(p.id),received.has(String(p.id))?'Réponse reçue':known?'Sans réponse':'État non synchronisé');}).join('');
-    c.innerHTML=card('1. Édition','<form id="formSettings" class="form-grid"><label>Clôture des réponses<input name="closeAt" type="datetime-local" value="'+esc(value)+'" required></label><label class="check"><input name="formOpen" type="checkbox" '+(cfg.formOpen?'checked':'')+'>Ouvert aux bénévoles</label><details class="full"><summary>Éditer les questions</summary><p class="muted">Tu peux modifier tous les intitulés. Les créneaux, les concerts et les réponses sont conservés.</p>'+Object.keys(q).map(function(k){return '<label>'+esc(({title:'Titre du formulaire',first:'Choix 1',second:'Choix 2',work:'Contrainte professionnelle',concerts:'Concerts',partners:'Coéquipiers',note:'Mot de fin'})[k])+'<input data-question="'+k+'" maxlength="300" required value="'+esc(q[k])+'"></label>';}).join('')+'</details><details class="full"><summary>Éditer le mail</summary><label>Objet<input name="mailSubject" maxlength="200" required value="'+esc(cfg.formMailSubject||'Beauregard — formulaire ouvert')+'"></label><label>Texte du mail<textarea name="mailBody" rows="6" required>'+esc(cfg.formMailBody||'Bonjour {Prénom},\nMerci de renseigner tes préférences pour le festival.')+'</textarea></label><p class="muted">{Prénom} et {Nom} sont personnalisés. La date de clôture et le lien du formulaire sont ajoutés automatiquement.</p></details><button class="button secondary" type="button" id="previewQuestions">Aperçu bénévole</button><button class="button primary" type="submit">Enregistrer l’édition</button></form><p id="formDirty" role="status" hidden>Enregistre tes modifications avant l’envoi ou la relance.</p><button class="button secondary" id="openFormSend">Envoyer le formulaire</button>')+
-      card('2. Réponses','<p>'+ (known?count+' / '+ps.length+' réponses reçues':'Réponses à synchroniser')+'</p><progress max="'+Math.max(ps.length,1)+'" value="'+count+'"></progress><details><summary>Voir les réponses par bénévole</summary>'+rows+'</details>')+
-      card('3. Correction','<label>Bénévole<select id="formPerson">'+options(ps,state.editFormPerson,function(p){return [p.firstName,p.lastName].join(' ');})+'</select></label><button class="button secondary" id="editFormReply">Consulter / corriger la réponse</button><p class="muted">Les corrections enregistrées sont utilisées pour la prochaine simulation.</p>')+
+    c.innerHTML=card('1. Édition','<form id="formSettings" class="form-grid"><label>Clôture des réponses<input name="closeAt" type="datetime-local" value="'+esc(value)+'" required></label><label class="check"><input name="formOpen" type="checkbox" '+(cfg.formOpen?'checked':'')+'>Ouvert aux bénévoles</label><details class="full"><summary>Éditer les questions</summary><p class="muted">Tu peux modifier tous les intitulés. Les créneaux, les concerts et les réponses sont conservés.</p>'+Object.keys(q).map(function(k){return '<label>'+esc(({title:'Titre du formulaire',first:'Choix 1',second:'Choix 2',work:'Impératif (un seul choix)',brunch:'Disponibilité pour le brunch',concerts:'Concerts',partners:'Coéquipiers',note:'Mot de fin'})[k])+'<input data-question="'+k+'" maxlength="300" required value="'+esc(q[k])+'"></label>';}).join('')+'</details><details class="full"><summary>Éditer le mail</summary><label>Objet<input name="mailSubject" maxlength="200" required value="'+esc(cfg.formMailSubject||'Beauregard — formulaire ouvert')+'"></label><label>Texte du mail<textarea name="mailBody" rows="6" required>'+esc(cfg.formMailBody||'Bonjour {Prénom},\nMerci de renseigner tes préférences pour le festival.')+'</textarea></label><p class="muted">{Prénom} et {Nom} sont personnalisés. La date de clôture et le lien du formulaire sont ajoutés automatiquement.</p></details><button class="button secondary" type="button" id="previewQuestions">Aperçu bénévole</button><button class="button primary" type="submit">Enregistrer l’édition</button></form><p id="formDirty" role="status" hidden>Enregistre tes modifications avant l’envoi ou la relance.</p><button class="button secondary" id="openFormSend">Envoyer le formulaire</button>')+
+      card('2. Réponses','<p>'+ (known?count+' / '+ps.length+' réponses reçues':'Réponses à synchroniser')+'</p><progress max="'+Math.max(ps.length,1)+'" value="'+count+'"></progress><details><summary>Voir les réponses par bénévole</summary>'+rows+'</details>'+brunchRoster(d,ps))+
+      card(formClosed(cfg)?'3. Consultation':'3. Correction','<label>Bénévole<select id="formPerson">'+options(ps,state.editFormPerson,function(p){return [p.firstName,p.lastName].join(' ');})+'</select></label><button class="button secondary" id="editFormReply">'+(formClosed(cfg)?'Consulter la réponse</button>':'Consulter / corriger la réponse</button><p class="muted">Les corrections enregistrées sont utilisées pour la prochaine simulation.</p>'))+
       card('4. Relance','<p>'+(known?(ps.length-count)+' bénévole(s) sans réponse.':'Synchronise les réponses avant de relancer.')+'</p><button class="button secondary" id="openFormReminder" '+(!known?'disabled':'')+'>Choisir les personnes à relancer</button><details><summary>Historique des envois</summary>'+(d.deliveries||[]).filter(function(x){return x.kind==='form';}).slice().sort(function(a,b){return String(b.at).localeCompare(String(a.at));}).map(function(x){return listRow(personLabel(x.personId),x.status+(x.error?' · '+x.error:''),new Date(x.at).toLocaleDateString('fr-FR'));}).join('')+'</details>')+
       card('Avancement et validation','<p>'+count+' / '+ps.length+' réponses · '+(cfg.formsChecked?'Étape validée':'Étape à valider')+'</p><button class="button secondary" id="validateForms" '+(!known?'disabled':'')+'>'+(cfg.formsChecked?'Rouvrir cette étape':'Valider cette étape')+'</button>');
     wireNav();$('#formSettings').onsubmit=function(e){e.preventDefault();var f=this,close=new Date(f.elements.closeAt.value);if(!f.reportValidity()||!isFinite(close))return;var labels={};f.querySelectorAll('[data-question]').forEach(function(x){labels[x.dataset.question]=x.value.trim();});submitTask(f.querySelector('[type=submit]'),function(){return onlineAction('formSettings',{closeAt:close.toISOString(),formOpen:f.elements.formOpen.checked,questions:labels,mailSubject:f.elements.mailSubject.value.trim(),mailBody:f.elements.mailBody.value.trim()});});};
@@ -1652,13 +1675,15 @@
     var first=ch?String(ch.first||ch.choix_1||'').trim():'', second=ch?String(ch.second||ch.choix_2||'').trim():'';
     info.push('C1 : '+(first||'—')+' · C2 : '+(second||'—'));
     if(f&&!ch) issues.push('Aucun choix pour cette journée');
-    if(ch){
+    if(ch?.brunchAvailable===true)info.push('Disponible pour le brunch en plus de son créneau');
+    if(sh.brunch&&ch&&ch.brunchAvailable!==true)issues.push('Disponibilité pour le brunch non indiquée');
+    if(ch&&!sh.brunch){
       if(sh.id!==first&&sh.id!==second) issues.push('Shift '+sh.id+' hors des choix C1/C2');
       var work=ch.work===true||ch.work==='oui'||ch.contrainte_pro==='oui';
       var confirmed=ch.confirmWork===true||ch.confirmWork==='oui'||ch.confirmation_pro==='oui';
       if(work){
-        info.push('Contrainte professionnelle'+(confirmed?' (confirmée)':''));
-        if(!confirmed) issues.push('Contrainte professionnelle non confirmée');
+        info.push('Impératif'+(confirmed?' (confirmé)':''));
+        if(!confirmed) issues.push('Impératif non confirmé');
       }
     }
     var wished=(f&&Array.isArray(f.concerts))?f.concerts:[];
@@ -1682,7 +1707,7 @@
       }else concerts.push(label+' (compatible)');
     });
     if(concerts.length)info.push('Concerts : '+concerts.join(', '));
-    if(!issues.length) color=sh.id===first?'green':sh.id===second?'orange':'red';
+    if(!issues.length) color=sh.brunch||sh.id===first?'green':sh.id===second?'orange':'red';
     var palette={green:{bg:'#d8f5df',border:'#27834a',fg:'#124f2c'},orange:{bg:'#ffe5bf',border:'#c67812',fg:'#754300'},red:{bg:'#ffe0df',border:'#bf3939',fg:'#781b1b'}};
     return {color:color,style:palette[color],lines:info,reasons:issues};
   }
@@ -1840,7 +1865,7 @@
 
   function renderMessages(c,d) {
     var can=state.role==='admin'||state.role==='referent', msgs=activeRows(d,'messages');
-    c.innerHTML=uxButton('‹ Accueil',state.role==='admin'?'dashboard':'home')+(can?'<article class="card"><h2>Rédiger un message</h2><form id="messageForm" class="form-grid"><input type="hidden" name="id"><label>Titre<input name="title" required></label><label>Priorité<select name="priority"><option>Info</option><option>Normal</option><option>Important</option><option>Urgent</option></select></label><label class="full">Message<textarea name="body" rows="4" required></textarea></label><fieldset class="full message-targets"><legend>Destinataires</legend>'+[['referents','Référents'],['volunteers','Tous les bénévoles'],['current','Créneaux en cours']].map(function(x){return '<label class="check"><input type="checkbox" name="targetGroup" value="'+x[0]+'">'+x[1]+'</label>';}).join('')+'<details><summary>Choisir des personnes</summary>'+activeRows(d,'people').map(function(p){return '<label class="check"><input type="checkbox" name="targetPerson" value="'+esc(p.id)+'">'+esc([p.firstName,p.lastName].join(' '))+'</label>';}).join('')+'</details></fieldset><p class="full muted">Le message sera visible dans l’application des destinataires.</p><button class="button primary">Envoyer / enregistrer</button></form></article>':'')+
+    c.innerHTML=uxButton('‹ Accueil',state.role==='admin'?'dashboard':'home')+(can?'<article class="card"><h2>Rédiger un message</h2><form id="messageForm" class="form-grid"><input type="hidden" name="id"><label>Titre<input name="title" required></label><label>Priorité<select name="priority"><option>Info</option><option>Normal</option><option>Important</option><option>Urgent</option></select></label><label class="full">Message<textarea name="body" rows="4" required></textarea></label><fieldset class="full message-targets"><legend>Destinataires</legend>'+[['all','Toute l’équipe'],['referents','Référents'],['volunteers','Tous les bénévoles'],['current','Créneaux en cours']].map(function(x){return '<label class="check"><input type="checkbox" name="targetGroup" value="'+x[0]+'">'+x[1]+'</label>';}).join('')+'<details><summary>Choisir des personnes</summary>'+activeRows(d,'people').map(function(p){return '<label class="check"><input type="checkbox" name="targetPerson" value="'+esc(p.id)+'">'+esc([p.firstName,p.lastName].join(' '))+'</label>';}).join('')+'</details></fieldset><p class="full muted">Les alertes importantes ou urgentes destinées à toute l’équipe sont aussi envoyées aux appareils déconnectés qui les ont activées.</p><button class="button primary">Envoyer / enregistrer</button></form></article>':'')+
       msgs.slice().reverse().map(function(m){return card(m.title,'<span class="badge '+priorityClass(m.priority)+'">'+esc(m.priority||'Info')+'</span><p class="message-body">'+esc(m.body)+'</p>'+(can&&!isVehicleMessage(m)&&!m.publicationId?'<button class="button secondary" data-message-edit="'+esc(m.id)+'">Modifier</button>':'')+((d.reads||[]).some(function(r){return r.messageId===m.id&&r.personId===(state.user||{}).id;})?'<span class="badge good">Lu</span>':(state.pendingMessageReads&&state.pendingMessageReads[m.id]?'<span class="badge">'+(state.pendingMessageReads[m.id]==='received'?'Lecture reçue':'Lecture enregistrée · envoi en attente')+'</span>':'<button class="button secondary" data-message-read="'+esc(m.id)+'">J’ai lu</button>')));}).join('');
     wireManagement();wireNav();
   }
@@ -2087,38 +2112,53 @@
     const slots=new Map([...(d.shifts||[]),...(d.config.formSlots||[])].map(s=>[s.id,s]));
     const shiftLabel=id=>{const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
     const choices=(reply.choices||[]).map(ch=>'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+esc(labels.first)+' · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
-      (ch.work?'<p>'+esc(labels.work)+'</p>':ch.second?'<p>'+esc(labels.second)+' · '+esc(shiftLabel(ch.second))+'</p>':'')+'</section>').join('');
+      (ch.work?'<p>'+esc(labels.work)+'</p>':ch.second?'<p>'+esc(labels.second)+' · '+esc(shiftLabel(ch.second))+'</p>':'')+
+      (ch.brunchAvailable===true?'<p><strong>Brunch</strong> · Disponible en plus du créneau.</p>':'')+'</section>').join('');
     const concerts=(reply.concerts||[]).map(id=>(d.concerts||[]).find(x=>x.id===id)?.artist||id);
     const partners=(reply.partners||[]).map(id=>{const person=(d.people||[]).find(x=>x.id===id);return person?[person.firstName,person.lastName].filter(Boolean).join(' '):id;});
     const note=formNote(reply);
-    const email=state.testMode?'anthony@example.invalid':window.BEAUREGARD_CONFIG?.FORM_CONTACT_EMAIL||'bodereaua@gmail.com';
-    const subject='Mes disponibilités Beauregard '+d.config.year+' – '+[p.firstName,p.lastName].filter(Boolean).join(' ');
-    c.innerHTML=card(labels.title,'<p>Tu as transmis ton formulaire. Tu peux consulter tes réponses ici.</p>'+choices+
+    const title=state.role==='admin'?personLabel(p.id):labels.title;
+    c.innerHTML=card(title,(state.role==='admin'?'':'<p>Tu as transmis ton formulaire. Tu peux consulter tes réponses ici.</p>')+choices+
       (concerts.length?'<h3>'+esc(labels.concerts)+'</h3><p>'+esc(concerts.join(', '))+'</p>':'')+
       (partners.length?'<h3>'+esc(labels.partners)+'</h3><p>'+esc(partners.join(', '))+'</p>':'')+
-      (note?'<h3>'+esc(labels.note)+'</h3><p class="form-response-note">'+esc(note)+'</p>':'')+
-      '<p>Une disponibilité a changé ? Écris-moi pour me le signaler.</p><a class="button primary" href="mailto:'+esc(email)+'?subject='+encodeURIComponent(subject)+'">Écrire à Anthony</a>');
+      (note?'<h3>'+esc(labels.note)+'</h3><p class="form-response-note">'+esc(note)+'</p>':''));
+  }
+  function fillChoices(d,p){
+    return activeRows({...d,shifts:d.config.formSlots||d.shifts},'shifts').filter(s=>!s.brunch&&(s.day!=='mercredi'||p.wednesday));
+  }
+  function checkChoices(d,p,choices){
+    const slots=fillChoices(d,p),dates=new Set(slots.map(s=>s.date));
+    if(!dates.size||!Array.isArray(choices)||dates.size!==choices.length)throw Error('Indique tes choix pour chaque jour.');
+    for(const date of dates){
+      const ch=choices.find(c=>c.date===date);
+      const valid=id=>slots.some(s=>s.id===id&&s.date===date);
+      if(!ch||!valid(ch.first))throw Error('Choisis un premier créneau pour le '+friendlyDay(date)+'.');
+      if(ch.work===true?ch.confirmWork!==true||!!ch.second:!valid(ch.second)||ch.second===ch.first)
+        throw Error('Choisis deux créneaux différents pour le '+friendlyDay(date)+' ou coche la case si tu as un impératif.');
+    }
   }
   function fillQuestions(host,d,p,old,labels,preview){
-    const slots=activeRows({...d,shifts:d.config.formSlots||d.shifts},'shifts').filter(s=>!s.brunch&&(s.day!=='mercredi'||p.wednesday));
+    const slots=fillChoices(d,p);
     const dates=[...new Set(slots.map(s=>s.date))].sort();
     const rows=dates.map((date,i)=>{
       const choice=(old.choices||[]).find(c=>c.date===date)||{},items=slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0]);
       const slotLabel=s=>s.name||s.start+'–'+s.end;
-      return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(date)+'</legend>'+
-        '<label>'+esc(labels.first)+'<select name="first'+i+'">'+options(items,choice.first,slotLabel)+'</select></label>'+
-        '<label>'+esc(labels.second)+'<select name="second'+i+'"><option value="">Choisir</option>'+options(items,choice.second,slotLabel)+'</select></label>'+
-        '<label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label></fieldset>';
+      return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date).replace(' 1 ',' 1er '))+'</legend>'+
+        '<label>'+esc(labels.first)+'<select required name="first'+i+'"><option value="">Choisir</option>'+options(items,choice.first,slotLabel)+'</select></label>'+
+        '<label>'+esc(labels.second)+'<select required name="second'+i+'"><option value="">Choisir</option>'+options(items,choice.second,slotLabel)+'</select></label>'+
+        '<label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label>'+
+        '<label class="check brunch-option"><input type="checkbox" name="brunchAvailable'+i+'"'+(choice.brunchAvailable===true?' checked':'')+'><span>'+esc(labels.brunch)+'</span></label></fieldset>';
     }).join('');
     const concerts=activeRows(d,'concerts').map(x=>'<label class="check"><input type="checkbox" name="favoriteConcert" value="'+esc(x.id)+'"'+((old.concerts||[]).includes(x.id)?' checked':'')+'><span>'+esc([x.artist,x.date,x.start].filter(Boolean).join(' · '))+'</span></label>').join('');
     const contacts=activeRows(d,'people').filter(q=>q.id!==p.id&&q.role!=='referent'&&q.canBePartner!==false&&!['Absent','Désisté','Inactif'].includes(q.status)).map(q=>'<label class="check"><input type="checkbox" name="partner" value="'+esc(q.id)+'" '+((old.partners||[]).includes(q.id)?'checked':'')+'><span>'+esc([q.firstName,q.lastName].filter(Boolean).join(' '))+'</span></label>').join('');
     const admin=!preview&&state.role==='admin';
     host.innerHTML='<form id="volunteerForm" class="form-grid"><h2 class="full">'+esc(labels.title)+'</h2>'+
       (admin?'<p class="full"><strong>'+esc(personLabel(p.id))+'</strong> · '+(old.id?'Correction de la réponse':'Saisie pour ce bénévole')+'</p>':'')+
+      (rows?'<p class="full choice-help">Choisis deux créneaux différents par jour. Si un impératif t’en empêche, coche la case sous le second choix. Le brunch est facultatif.</p>':'')+
       (rows||'<p class="full">Aucun créneau disponible pour cette personne.</p>')+
       '<fieldset class="full"><legend>'+esc(labels.concerts)+'</legend>'+(concerts||'<p>Aucun concert proposé.</p>')+'</fieldset>'+
       '<fieldset class="full"><legend>'+esc(labels.partners)+'</legend><label>Rechercher un bénévole<input type="search" data-partner-search></label>'+
-      '<p>Tu peux choisir jusqu’à deux bénévoles.</p><div class="runner-partners">'+contacts+'</div><p>Nous tiendrons compte de ton souhait dans la mesure du possible.</p></fieldset>'+
+      '<p>Tu peux choisir jusqu’à deux bénévoles.</p><div class="runner-partners">'+contacts+'</div><p>Je ferai au mieux pour respecter tes souhaits.</p></fieldset>'+
       '<label class="full" data-final-note>'+esc(labels.note)+'<textarea name="note">'+esc(formNote(old))+'</textarea></label>'+
       '<button class="button primary" type="submit" '+(rows?'':'disabled')+'>'+(admin?'Enregistrer la réponse':'Envoyer ma réponse')+'</button></form>';
     const f=host.querySelector('form');
@@ -2133,8 +2173,16 @@
       f.querySelectorAll('.runner-partners .check').forEach(l=>{l.hidden=!l.textContent.toLocaleLowerCase('fr').includes(text);});
     };
     dates.forEach((date,i)=>{
-      const one=f.elements['work'+i],second=f.elements['second'+i];
-      one.onchange=()=>{second.disabled=one.checked;};one.onchange();
+      const first=f.elements['first'+i],one=f.elements['work'+i],second=f.elements['second'+i];
+      function refreshChoice(){
+        for(const option of second.options)option.disabled=!!option.value&&option.value===first.value;
+        if(one.checked||second.value===first.value)second.value='';
+        second.disabled=one.checked;
+        second.required=!one.checked;
+        second.setCustomValidity(!one.checked&&!second.value?'Choisis un autre créneau ou coche la case si tu as un impératif.':'');
+      }
+      first.onchange=one.onchange=second.onchange=refreshChoice;
+      refreshChoice();
     });
     if(preview)f.onsubmit=e=>{e.preventDefault();host.closest('.modal').querySelector('[data-preview-feedback]').textContent='Essai uniquement. Aucune réponse enregistrée.';};
   }
@@ -2161,7 +2209,11 @@
     if(!admin&&(sent||state.authRole!=='admin'&&d.config.formReceived||d.responseStats?.receivedIds?.includes(p.id))){
       renderSubmittedForm(c,d,p,old);finish();return;
     }
-    if(!admin&&!d.config.formOpen){c.innerHTML=card('Ton formulaire de disponibilités','<p>Le formulaire est fermé. Contacte ton référent pour transmettre tes disponibilités.</p>');finish();return;}
+    if(formClosed(d.config)||(!admin&&!formAccepting(d.config))){
+      if(sent)renderSubmittedForm(c,d,p,sent);
+      else c.innerHTML=card(admin?personLabel(p.id):'Ton formulaire de disponibilités',admin?'<p>Aucune réponse reçue.</p>':'<p>Le formulaire est fermé.</p>');
+      finish();return;
+    }
     fillQuestions(c,d,p,old,formQuestionLabels(),false);
     if(!navigator.onLine)c.insertAdjacentHTML('afterbegin','<p class="notice">Reconnecte-toi pour enregistrer la réponse.</p>');
     wireManagement();finish();
@@ -2197,8 +2249,16 @@
     var sendForms=$('#sendForms');if(sendForms)sendForms.onclick=function(){reviewFormsSend(checkedIds('[name="formRecipient"]'),sendForms);};
     var reset=$('#resetEdition');if(reset)reset.onclick=function(){if($('#resetConfirm').value!=='REMISE A ZERO'){notice('Recopie REMISE A ZERO pour confirmer.','error');return;}submitTask(reset,function(){return (window.Queue?Queue.list():Promise.resolve([])).then(function(rows){if(rows.length)throw Error('Vide ou résous les actions hors ligne avant la remise à zéro.');if(!window.confirm('Effacer les données de l’édition ? Fiches bénévoles et horaires seront conservés.'))return;return onlineAction('resetEdition',{confirm:'REMISE A ZERO'});});});};
     clicks('[data-message-read]',function(b){submitTask(b,function(){return terrainAction('read',{messageId:b.dataset.messageRead});});});
-    clicks('[data-message-edit]',function(b){var m=(state.data.messages||[]).find(function(m){return m.id===b.dataset.messageEdit;}),f=$('#messageForm');if(!f||!m)return;['id','title','body','priority'].forEach(function(k){f.elements[k].value=m[k]|| (k==='priority'?'Info':'');});f.querySelectorAll('[name=targetGroup],[name=targetPerson]').forEach(function(x){x.checked=x.name==='targetPerson'?((m.targets||{}).people||[]).includes(x.value):x.value==='referents'?!!(m.targets||{}).referents:x.value==='volunteers'?!!((m.targets||{}).volunteers||(m.targets||{}).all):false;});f.dataset.originalTargets=JSON.stringify(m.targets||{});f.dataset.targetsChanged='';f.querySelector('.message-targets').onchange=function(){f.dataset.targetsChanged='yes';};f.scrollIntoView({block:'start'});});
-    var message=$('#messageForm');if(message)message.onsubmit=function(e){e.preventDefault();var groups=checkedIds('[name="targetGroup"]'),ids=checkedIds('[name="targetPerson"]'),targets={referents:groups.includes('referents'),volunteers:groups.includes('volunteers'),people:ids,shifts:groups.includes('current')?activeRows(viewData(),'shifts').filter(function(sh){var t=period(sh);return t[0]<=appNow()&&appNow()<t[1];}).map(function(sh){return sh.id;}):[]};
+    clicks('[data-message-edit]',function(b){var m=(state.data.messages||[]).find(function(m){return m.id===b.dataset.messageEdit;}),f=$('#messageForm');if(!f||!m)return;['id','title','body','priority'].forEach(function(k){f.elements[k].value=m[k]|| (k==='priority'?'Info':'');});f.querySelectorAll('[name=targetGroup],[name=targetPerson]').forEach(function(x){x.checked=x.name==='targetPerson'?((m.targets||{}).people||[]).includes(x.value):x.value==='all'?!!m.targets?.all:x.value==='referents'?!!m.targets?.referents:x.value==='volunteers'?!!m.targets?.volunteers:false;});f.dataset.originalTargets=JSON.stringify(m.targets||{});f.dataset.targetsChanged='';f.querySelector('.message-targets').onchange=function(){f.dataset.targetsChanged='yes';};f.scrollIntoView({block:'start'});});
+    var message=$('#messageForm');
+    if(message)message.addEventListener('change',ev=>{
+      if(!ev.target.matches('[name="targetGroup"],[name="targetPerson"]')||!ev.target.checked)return;
+      const all=message.querySelector('[name=targetGroup][value=all]');
+      if(ev.target===all){
+        message.querySelectorAll('[name="targetGroup"],[name="targetPerson"]').forEach(x=>{x.checked=x===all;});
+      }else all.checked=false;
+    });
+    if(message)message.onsubmit=function(e){e.preventDefault();var groups=checkedIds('[name="targetGroup"]'),ids=checkedIds('[name="targetPerson"]'),targets={all:groups.includes('all'),referents:groups.includes('referents'),volunteers:groups.includes('volunteers'),people:ids,shifts:groups.includes('current')?activeRows(viewData(),'shifts').filter(function(sh){var t=period(sh);return t[0]<=appNow()&&appNow()<t[1];}).map(function(sh){return sh.id;}):[]};
       if(message.dataset.originalTargets&&!message.dataset.targetsChanged)targets=JSON.parse(message.dataset.originalTargets);
       if(!targets.all&&!targets.referents&&!targets.volunteers&&!(targets.people||[]).length&&!(targets.shifts||[]).length){notice('Sélectionne au moins un destinataire. Aucun créneau n’est en cours si cette option est cochée seule.','error');return;}
       submitTask(message.querySelector('button[type=submit],button.primary'),function(){return terrainSave('messages',{id:field(message,'id')||Transport.requestId(),title:field(message,'title'),body:field(message,'body'),priority:field(message,'priority'),urgent:field(message,'priority')==='Urgent',targets:targets,active:true}).then(function(){markClean();render();});});};
@@ -2229,7 +2289,11 @@
     var ts=$('#terrainShift');if(ts)ts.onchange=function(){state.terrainShift=ts.value;render();};
     var incident=$('#incidentForm');if(incident)incident.onsubmit=function(e){e.preventDefault();submitTask(incident.querySelector('button'),function(){return terrainAction('incident',{vehicleId:field(incident,'vehicleId'),type:field(incident,'type'),description:field(incident,'description')});});};
     clicks('[data-incident-close]',function(b){submitTask(b,function(){return terrainAction('closeIncident',{id:b.dataset.incidentClose});});});
-    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();if(!formAccess('form'))return;var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work};});var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
+    var vf=$('#volunteerForm');if(vf)vf.onsubmit=function(e){e.preventDefault();if(!formAccess('form')||!vf.reportValidity())return;
+      if(formClosed(state.data.config)||(state.role!=='admin'&&!formAccepting(state.data.config))){notice('Le formulaire est fermé.','error');return;}
+      var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work,brunchAvailable:vf.elements['brunchAvailable'+i].checked};});
+      try{checkChoices(state.data,state.data.people.find(p=>p.id===formPerson),choices);}catch(error){notice(error.message,'error');return;}
+      var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
         const saved=result?.row;
         if(saved && currentForm(saved,state.data,formPerson)){
           state.data.forms=(state.data.forms||[]).filter(f=>!currentForm(f,state.data,formPerson)).concat(saved);
@@ -2570,7 +2634,10 @@
     else if(action==='config'){var aliases={annee:'year',nom_edition:'name',vehicules_prevus:'vehiclesPlanned',quota_min:'quotaMin',quota_max:'quotaMax',reserve_a:'reserveA',date_cloture:'closeAt',formulaire_ouvert:'formOpen',equipe_verifiee:'teamChecked',creneaux_verifies:'shiftsChecked',concerts_verifies:'concertsChecked'};Object.keys(p).forEach(function(k){d.config[aliases[k]||k]=p[k];});}
     else if(action==='formSettings'){Object.assign(d.config,{closeAt:p.closeAt,formOpen:p.formOpen,formQuestions:p.questions,formMailSubject:p.mailSubject,formMailBody:p.mailBody,formsChecked:false});}
     else if(action==='validateForms'){d.config.formsChecked=p.checked;}
-    else if(action==='formSubmit'||action==='adminFormSubmit'){if(action==='formSubmit'&&submittedForm(d,p.personId))throw Error('Ton formulaire a déjà été transmis.');row=put('forms',Object.assign({},p,{id:p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
+    else if(action==='formSubmit'||action==='adminFormSubmit'){
+      if(formClosed(d.config)||action==='formSubmit'&&!formAccepting(d.config))throw Error('Le formulaire est fermé.');
+      checkChoices(d,d.people.find(x=>x.id===p.personId),p.choices);
+      if(action==='formSubmit'&&submittedForm(d,p.personId))throw Error('Ton formulaire a déjà été transmis.');row=put('forms',Object.assign({},p,{id:p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
     else if(action==='formStart'){row=put('forms',{id:p.personId,personId:p.personId,status:'En cours'});}
     else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:JSON.parse(JSON.stringify(d.assignments)),rotations:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
     else if(action==='useSimulation'){var sim=d.simulations.find(function(x){return x.id===p.id;});if(!sim)throw Error('Simulation absente.');d.assignments=simulationDraft(sim).map(function(x){return Object.assign({},x);});d.rotations=(sim.rotations||[]).slice();d.config.validated=false;}
@@ -2652,9 +2719,7 @@
     if(state.role!=='benevole'||!d?.config?.formOpen||!(d.config.formSlots||d.shifts)?.some(s=>!s.deleted&&s.active!==false&&!s.brunch))return false;
     const id=selfPersonId();
     if((state.authRole!=='admin'&&d.config.formReceived) || submittedForm(d,id) || d.responseStats?.receivedIds?.includes(id))return false;
-    const close=Date.parse(d.config.closeAt);
-    const started=(d.forms||[]).some(f=>currentForm(f,d,id)&&Date.parse(f.startedAt)<close);
-    return Number.isFinite(close) && appNow()<=close+(started?1800000:0);
+    return formAccepting(d.config);
   }
   function showActions(c,d){
     const pub=RunnerPlanning.latest(d),r=pub?.reviews?.[selfPersonId()],rows=[];

@@ -1,7 +1,7 @@
 /* Un lot par version. À chaque livraison, changer RELEASE et les paramètres
  * ?v=beauregard… dans index.html ensemble. Les données de travail et les photos
  * sont indépendantes de ce cache d'interface. */
-const RELEASE = 'beauregard67';
+const RELEASE = 'beauregard68';
 const PREFIX = 'beauregard-v2-shell-';
 const SHELL = PREFIX + RELEASE.replace(/^beauregard/,'') + '-parcours';
 const SHELL_FILES = [
@@ -139,9 +139,24 @@ self.addEventListener('push',event=>{
   ]);
   const [title,body,destination]=types.get(msg.kind)||['Beauregard','Une information t’attend dans Runner.',msg.destination==='messages'?'messages':'validation'];
   // Android utilise le masque du badge près de l'heure et l'icône couleur dans la notification.
-  event.waitUntil(self.registration.showNotification(title,{body,icon:'./icon-192.png?v='+RELEASE,
+  event.waitUntil((async()=>{
+    const general=msg.kind==='messages'&&msg.general===true;
+    if(typeof caches!=='undefined'){
+      let state;
+      try{
+        const cache=await caches.open('runner-alerts-v68');
+        const record=await cache.match(new URL('./.runner-notifications',self.registration.scope));
+        if(record)state=await record.json();
+      }catch(_){return;}
+      if(msg.binding||state){
+        if(!state||!msg.binding||state.binding!==msg.binding)return;
+        if(general?!state.general:!(state.expires>Date.now()))return;
+      }
+    }
+    await self.registration.showNotification(title,{body,icon:'./icon-192.png?v='+RELEASE,
     badge:'./badge-navette-96.png?v='+RELEASE,
-    tag:'runner-'+(msg.kind==='vehicles'?'blocages':String(msg.id||destination).slice(0,40)),data:{destination}}));
+    tag:'runner-'+(msg.kind==='vehicles'?'blocages':String(msg.id||destination).slice(0,40)),data:{destination,general}});
+  })());
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
