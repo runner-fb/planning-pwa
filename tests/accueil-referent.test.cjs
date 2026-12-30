@@ -88,3 +88,35 @@ test('Le bénévole conserve le formulaire et le rappel quand les disponibilité
  }finally{end()}
 });
 
+test('Test admin le 1er juin à midi, collecte vierge et isolée du festival, même hors ligne',async()=>{
+ const {q,w,calls,end}=await start('admin',true);
+ try{
+  const open=()=>q('#testModeSwitch').click();
+  const switchClock=id=>{q('#testClock').click();q(id).click();q('#uxConfirm').click();};
+  const count=n=>assert.match(q('#pageContent').textContent,new RegExp(n+' / 23 réponses reçues'));
+  q('.ra-later').click();open();q('#testClock').click();
+  assert.equal(q('#demoDate').value,'2027-06-01T12:00');
+  q('#uxConfirm').click();w.navigate('forms');count(0);
+  assert.ok(q('[name=formOpen]').checked);assert.equal(q('.brunch-list'),null);
+  w.navigate('planning');assert.match(q('#pageContent').textContent,/en cours de préparation/);
+  const role=r=>q('[data-view-role="'+r+'"]').click();
+  role('benevole');q('[data-action-link=form]').click();
+  assert.equal(q('[name=first0]').value,'');assert.equal(q('[name=second0]').value,'');
+  assert.equal(q('[name=brunchAvailable0]').checked,false);
+  role('admin');w.navigate('forms');count(0);
+  role('benevole');q('[data-action-link=form]').click();
+  for(const [key,val] of [['first0','Je1'],['second0','Je2']]){
+    const field=q('[name='+key+']');field.value=val;field.onchange();
+  }
+  q('[name=brunchAvailable0]').checked=true;
+  q('#volunteerForm button[type=submit]').click();
+  for(let i=0;i<20&&q('#volunteerForm');i++)await settle();
+  role('admin');w.navigate('forms');count(1);assert.ok(q('.brunch-list'));
+  q('#openFormReminder').click();assert.equal(w.document.querySelectorAll('[name=sendFormPerson]').length,22);
+  q('#allFormRecipients').click();q('#uxConfirm').click();await settle();count(1);
+  assert.match(q('#pageContent').textContent,/Relance simulée/);
+  switchClock('#demoFestival');count(4);
+  switchClock('#demoCollect');count(1);
+  open();open();w.navigate('forms');count(0);assert.deepEqual(calls,[]);
+ }finally{end()}
+});
