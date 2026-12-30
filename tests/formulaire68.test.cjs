@@ -62,5 +62,8 @@ test('Groupe indivisible : attente, choix commun et conflit sans détail nominat
  assert.equal(server.runnerGroup71_(d,'x').a,'pending');
  d.forms.push({personId:'y',status:'Reçu',choices:[two]});
  const result=server.runnerGroup71_(d,'x');
- assert.equal(result.a,'ok');assert.equal(result.j2,'conflict');
+ assert.equal(result.a,'ok');assert.equal(result.j2,'ok');
+ d.forms[0].choices=[{...two,second:''}];
+ assert.equal(server.runnerGroup71_(d,'x').b,'conflict');
+ assert.equal(server.runnerGroup71_(d,'x').m,'ok');
 });

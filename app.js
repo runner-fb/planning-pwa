@@ -2277,11 +2277,11 @@ function before71(s){
       if(!members.length)return d.config.groupChecks71?.[sh.id];
       let pending=false;
       for(const q of members){
-        if(before71(sh)&&!q.wednesday)return 'conflict';
+        if(before71(sh)&&!q.wednesday)continue;
         const reply=submittedForm(d,q.id);
         if(!reply){pending=true;continue;}
         const ch=reply.choices?.find(c=>c.date===sh.date);
-        if(!ch||![ch.first,ch.second].includes(sh.id))return 'conflict';
+        if(ch?.first&&![ch.first,ch.second].includes(sh.id))return 'conflict';
       }
       return pending?'pending':'ok';
     }
@@ -2304,8 +2304,7 @@ function before71(s){
             if(a<v&&u<b)messages.push(prefix+'Conflit avec '+c.artist+' ('+c.start+'–'+c.end+').');
             else if((!Number.isFinite(u)||!Number.isFinite(a))&&c.date===sh.date)messages.push(prefix+'Horaires à vérifier pour '+c.artist+'.');
           }
-          if(status==='conflict')messages.push(prefix+'Conflit avec ton groupe indivisible. Au moins un membre ne propose pas ce créneau.');
-          if(status==='pending')messages.push(prefix+'Groupe indivisible en attente de réponses.');
+          if(status==='conflict')messages.push(prefix+'Ton binôme a choisi un autre créneau.');
         }
         const target=box.querySelector('[data-check]');
         target.innerHTML=messages.map(m=>'<p style="background:#fff1cf;color:#733609;padding:10px;border-radius:10px">⚠ '+esc(m)+'</p>').join('');
