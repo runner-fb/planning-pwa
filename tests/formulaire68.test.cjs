@@ -29,3 +29,38 @@ test('Clôture stricte, même pour une page déjà ouverte et une correction adm
  assert.throws(()=>save([two,one],{...s.config,formOpen:false}),/fermé/);
  assert.throws(()=>save([two,one],{...s.config,closeAt:''}),/fermé/);
 });
+
+test('Réception et restitution facultatives, mercredi conditionnel, jeudi à dimanche obligatoires',()=>{
+ const app=require('node:fs').readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+ const ui=vm.createContext({activeRows:d=>d.shifts,friendlyDay:d=>d});
+ vm.runInContext(app.slice(app.indexOf('function vehicleDay71'),app.indexOf('function fillQuestions')),ui);
+ const days=['2027-06-29','2027-06-30','2027-07-01','2027-07-02','2027-07-03','2027-07-04','2027-07-05'];
+ const d={config:s.config,shifts:days.flatMap((date,i)=>(i===0||i===6?['a']:['a','b']).map(k=>({date,id:i+k})))};
+ const rows=days.map((date,i)=>({date,first:i+'a',second:i===0||i===6?'':i+'b'}));
+ for(const wednesday of [true,false]){
+   const p={wednesday};
+   for(const check of [r=>server.runnerChoices68_(d,p,r),r=>ui.checkChoices(d,p,r)]){
+     const required=rows.slice(wednesday?1:2,6);
+     for(const opt of [[],[rows[0]],[rows[6]],[rows[0],rows[6]]])check(required.concat(opt));
+     for(const row of required)assert.throws(()=>check(required.filter(x=>x!==row)));
+     if(!wednesday)assert.throws(()=>check(rows));
+   }
+ }
+});
+test('Retrait du mercredi limité à la bonne personne',()=>{
+ server.runnerFormEdition_=(f,s,id)=>f.personId===id;
+ server.touch_=(s,f)=>f;
+ const d={shifts:s.shifts,forms:['x','y'].map(personId=>({personId,choices:[two,{date:'2027-06-30'}]}))};
+ server.clearWednesday71_(d,'x');
+ assert.equal(d.forms[0].choices.length,1);assert.equal(d.forms[1].choices.length,2);
+});
+
+test('Groupe indivisible : attente, choix commun et conflit sans détail nominatif',()=>{
+ server.runnerPartnerEligible_=()=>true;
+ server.runnerFormEdition_=(f,s,id)=>f.personId===id;
+ const d={shifts:s.shifts,people:['x','y'].map(id=>({id,mandatoryGroupId:'g',wednesday:true})),forms:[]};
+ assert.equal(server.runnerGroup71_(d,'x').a,'pending');
+ d.forms.push({personId:'y',status:'Reçu',choices:[two]});
+ const result=server.runnerGroup71_(d,'x');
+ assert.equal(result.a,'ok');assert.equal(result.j2,'conflict');
+});

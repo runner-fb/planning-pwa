@@ -82,7 +82,7 @@ test('Formulaire ouvert, aucune disponibilité pour le référent, y compris pen
 test('Le bénévole conserve le formulaire et le rappel quand les disponibilités sont ouvertes',async()=>{
  const {q,w,end}=await start('benevole',true);
  try{
-  q('.ra-later').click();assert.ok(q('[data-page="form"]'));assert.ok(q('#volunteerForm'));
+  assert.ok(q('#runnerSurvey').open);q('[data-close]').click();assert.ok(q('[data-page="form"]'));assert.ok(q('#volunteerForm'));
   w.navigate('home');assert.ok(q('[data-action-link="form"]'));
   q('[data-action-link="form"]').click();assert.ok(q('#volunteerForm [name=first0]'));
  }finally{end()}
@@ -101,14 +101,23 @@ test('Test admin le 1er juin à midi, collecte vierge et isolée du festival, m�
   w.navigate('planning');assert.match(q('#pageContent').textContent,/en cours de préparation/);
   const role=r=>q('[data-view-role="'+r+'"]').click();
   role('benevole');q('[data-action-link=form]').click();
-  assert.equal(q('[name=first0]').value,'');assert.equal(q('[name=second0]').value,'');
-  assert.equal(q('[name=brunchAvailable0]').checked,false);
+  assert.equal(q('[name=first1]').value,'');assert.equal(q('[name=second1]').value,'');
+  assert.equal(q('[name=brunchAvailable1]').checked,false);
   role('admin');w.navigate('forms');count(0);
   role('benevole');q('[data-action-link=form]').click();
-  for(const [key,val] of [['first0','Je1'],['second0','Je2']]){
-    const field=q('[name='+key+']');field.value=val;field.onchange();
+  const next=()=>q('#runnerSurvey [data-next]').click();
+  assert.equal(w.document.querySelectorAll('[name=favoriteConcert]').length,15);
+  q('[value=music71-1-2]').click();next();
+  assert.ok(q('[name=vehicle0]'));assert.ok(q('[name=vehicle6]'));next();
+  for(let i=1;i<=5;i++){
+    for(const [key,index] of [['first',i===2?4:1],['second',2]]){
+      const field=q('[name='+key+i+']');field.selectedIndex=index;field.dispatchEvent(new w.Event('change',{bubbles:true}));
+    }
+    if(i===1)next();
   }
-  q('[name=brunchAvailable0]').checked=true;
+  assert.match(q('#volunteerForm').textContent,/Conflit avec Minuit Bleu/);
+  assert.match(q('#volunteerForm').textContent,/en attente de réponses/);
+  q('[name=brunchAvailable2]').checked=true;next();next();
   q('#volunteerForm button[type=submit]').click();
   for(let i=0;i<20&&q('#volunteerForm');i++)await settle();
   role('admin');w.navigate('forms');count(1);assert.ok(q('.brunch-list'));
