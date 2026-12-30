@@ -54,3 +54,13 @@ test('Retrait du mercredi limité à la bonne personne',()=>{
  server.clearWednesday71_(d,'x');
  assert.equal(d.forms[0].choices.length,1);assert.equal(d.forms[1].choices.length,2);
 });
+
+test('Groupe indivisible : attente, choix commun et conflit sans détail nominatif',()=>{
+ server.runnerPartnerEligible_=()=>true;
+ server.runnerFormEdition_=(f,s,id)=>f.personId===id;
+ const d={shifts:s.shifts,people:['x','y'].map(id=>({id,mandatoryGroupId:'g',wednesday:true})),forms:[]};
+ assert.equal(server.runnerGroup71_(d,'x').a,'pending');
+ d.forms.push({personId:'y',status:'Reçu',choices:[two]});
+ const result=server.runnerGroup71_(d,'x');
+ assert.equal(result.a,'ok');assert.equal(result.j2,'conflict');
+});

@@ -194,6 +194,8 @@
   }
 
   function notice(msg,type){
+    const problem=document.querySelector('#runnerSurvey[open] [data-problem]');
+    if(problem&&type==='error'){problem.textContent=msg;problem.scrollIntoView({block:'nearest'});return;}
     var n=$('#appNotice'),t=$('#noticeText');if(!n)return;
     (t||n).textContent=msg;n.dataset.type=type||'info';n.classList.remove('hidden');
     clearTimeout(notice.t);
@@ -2242,6 +2244,99 @@ function before71(s){
         throw Error('Choisis deux créneaux différents pour le '+friendlyDay(date)+' ou coche la case si tu as un impératif.');
     }
   }
+  function runnerWizard(f,d,p,slots,preview){
+    const find=q=>f.querySelector(q),all=q=>[...f.querySelectorAll(q)];
+    const days=all('[data-choice-date]'),submit=find('[type=submit]');
+    const extras=all('fieldset:not([data-choice-date])');
+    const pages=[
+      ['Concerts',[extras[0]]],
+      ['Réception et restitution',days.filter(x=>vehicleDay71({date:x.dataset.choiceDate}))],
+      ['Mercredi · Before',days.filter(x=>before71({date:x.dataset.choiceDate}))],
+      ['Du jeudi au dimanche',days.filter(x=>!before71({date:x.dataset.choiceDate})&&!vehicleDay71({date:x.dataset.choiceDate}))],
+      ['Binômes',[extras[1]]],['Remarques',[find('[data-final-note]')]]
+    ].filter(x=>x[1].length);
+    const help=find('.choice-help');
+    if(help)help.textContent='Choisis deux créneaux différents par jour, sauf impératif. Le brunch est facultatif.';
+    const dialog=document.createElement('dialog');
+    if(!preview){
+      dialog.id='runnerSurvey';
+      dialog.style.cssText='width:min(94vw,600px);max-width:96vw;max-height:90dvh;overflow:auto;overscroll-behavior:contain;border:0;border-radius:20px;padding:18px;background:#fff;color:#12243a;box-shadow:0 12px 80px #06192d66';
+      f.before(dialog);dialog.append(f);
+      const resume=document.createElement('button');resume.className='button primary';resume.type='button';resume.textContent='Reprendre le formulaire';
+      dialog.before(resume);resume.onclick=()=>dialog.showModal();
+    }
+    const head=document.createElement('div');head.className='full';
+    head.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between"><strong data-step></strong>'+(preview?'':'<button type="button" class="button secondary" data-close>Fermer</button>')+'</div><progress style="width:100%;accent-color:#008568"></progress><h3 tabindex="-1" style="margin:8px 0"></h3>';
+    find('h2').after(head);
+    if(!preview)find('[data-close]').onclick=()=>dialog.close();
+    const nav=document.createElement('div');nav.className='full';
+    nav.innerHTML='<div data-summary aria-live="polite"></div><p role="alert" data-problem style="color:#982a13"></p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="button secondary" type="button" data-prev>‹ Précédent</button><button class="button primary" type="button" data-next>Suivant ›</button></div>';
+    f.append(nav);nav.lastElementChild.append(submit);
+    const members=p.mandatoryGroupId?activeRows(d,'people').filter(q=>q.id!==p.id&&q.mandatoryGroupId===p.mandatoryGroupId&&q.role!=='referent'&&!['Absent','Désisté','Inactif'].includes(q.status)):[];
+    function group(sh){
+      if(!members.length)return d.config.groupChecks71?.[sh.id];
+      let pending=false;
+      for(const q of members){
+        if(before71(sh)&&!q.wednesday)return 'conflict';
+        const reply=submittedForm(d,q.id);
+        if(!reply){pending=true;continue;}
+        const ch=reply.choices?.find(c=>c.date===sh.date);
+        if(!ch||![ch.first,ch.second].includes(sh.id))return 'conflict';
+      }
+      return pending?'pending':'ok';
+    }
+    const ranges=new Map();
+    function interval(x){if(!ranges.has(x))ranges.set(x,period(x));return ranges.get(x);}
+    days.forEach(x=>x.insertAdjacentHTML('beforeend','<div data-check aria-live="polite"></div>'));
+    function warnings(){
+      const ids=all('[name=favoriteConcert]:checked').map(x=>x.value);
+      const concerts=activeRows(d,'concerts').filter(c=>ids.includes(c.id));
+      const total=[];
+      for(const box of days){
+        const messages=[];
+        for(const input of box.querySelectorAll('select,input[name^=vehicle]:checked')){
+          if(input.disabled||!input.value)continue;
+          const sh=slots.find(s=>s.id===input.value);if(!sh)continue;
+          const [a,b]=interval(sh),status=group(sh);
+          const prefix=(input.name.startsWith('first')?'Choix 1':input.name.startsWith('second')?'Choix 2':'Véhicules')+' · '+sh.start+'–'+sh.end+' — ';
+          for(const c of concerts){
+            const [u,v]=interval(c);
+            if(a<v&&u<b)messages.push(prefix+'Conflit avec '+c.artist+' ('+c.start+'–'+c.end+').');
+            else if((!Number.isFinite(u)||!Number.isFinite(a))&&c.date===sh.date)messages.push(prefix+'Horaires à vérifier pour '+c.artist+'.');
+          }
+          if(status==='conflict')messages.push(prefix+'Conflit avec ton groupe indivisible. Au moins un membre ne propose pas ce créneau.');
+          if(status==='pending')messages.push(prefix+'Groupe indivisible en attente de réponses.');
+        }
+        const target=box.querySelector('[data-check]');
+        target.innerHTML=messages.map(m=>'<p style="background:#fff1cf;color:#733609;padding:10px;border-radius:10px">⚠ '+esc(m)+'</p>').join('');
+        for(const m of messages)total.push(friendlyDay(box.dataset.choiceDate)+' · '+m);
+      }
+      find('[data-summary]').innerHTML=total.length?'<strong>Points à vérifier avant l’envoi</strong><ul>'+total.map(m=>'<li>'+esc(m)+'</li>').join('')+'</ul><p>Tu peux revenir sur tes choix ou envoyer ta réponse.</p>':'';
+    }
+    let i=0;
+    function page(n){
+      i=n;const [title,fields]=pages[i],last=i===pages.length-1;
+      for(const [,nodes] of pages)for(const x of nodes)x.style.display=fields.includes(x)?'':'none';
+      if(help)help.style.display=fields.some(x=>x.dataset.choiceDate&&!vehicleDay71({date:x.dataset.choiceDate}))?'':'none';
+      find('[data-step]').textContent='Étape '+(i+1)+' sur '+pages.length;
+      find('progress').max=pages.length;find('progress').value=i+1;
+      find('h3').textContent=title;
+      find('[data-prev]').style.display=i?'':'none';find('[data-next]').style.display=last?'none':'';
+      submit.style.display=last?'':'none';find('[data-summary]').style.display=last?'':'none';
+      find('[data-problem]').textContent='';warnings();
+      if(preview)head.scrollIntoView({block:'nearest'});else dialog.scrollTop=0;
+      find('h3').focus({preventScroll:true});
+    }
+    function advance(){
+      for(const node of pages[i][1])for(const field of node.querySelectorAll('select,input'))if(!field.reportValidity())return;
+      if(i<pages.length-1)page(i+1);
+    }
+    find('[data-prev]').onclick=()=>page(i-1);find('[data-next]').onclick=advance;
+    f.addEventListener('change',warnings);
+    f.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();advance();}});
+    f.addEventListener('submit',e=>{if(i!==pages.length-1){e.preventDefault();e.stopImmediatePropagation();advance();}},true);
+    if(!preview)dialog.showModal();page(0);
+  }
   function fillQuestions(host,d,p,old,labels,preview){
     const slots=fillChoices(d,p);
     const dates=[...new Set(slots.map(s=>s.date))].sort();
@@ -2249,7 +2344,7 @@ function before71(s){
       const choice=(old.choices||[]).find(c=>c.date===date)||{},items=slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0]);
       const task=vehicleDay71(items[0]);
       if(task)return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date))+' · '+task+'</legend><label class="check"><input type="checkbox" name="vehicle'+i+'" value="'+esc(items[0].id)+'"'+(items.some(s=>s.id===choice.first)?' checked':'')+'><span>Je suis disponible · '+esc([items[0].start,items[0].end].filter(Boolean).join(' – '))+' (facultatif)</span></label></fieldset>';
-      const slotLabel=s=>s.name||s.start+'–'+s.end;
+      const slotLabel=s=>[s.name,s.start+'–'+s.end].filter(Boolean).join(' · ');
       return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date).replace(' 1 ',' 1er '))+'</legend>'+
         '<label>'+esc(labels.first)+'<select required name="first'+i+'"><option value="">Choisir</option>'+options(items,choice.first,slotLabel)+'</select></label>'+
         '<label>'+esc(labels.second)+'<select required name="second'+i+'"><option value="">Choisir</option>'+options(items,choice.second,slotLabel)+'</select></label>'+
@@ -2292,6 +2387,7 @@ function before71(s){
       first.onchange=one.onchange=second.onchange=refreshChoice;
       refreshChoice();
     });
+    runnerWizard(f,d,p,slots,preview);
     if(preview)f.onsubmit=e=>{e.preventDefault();host.closest('.modal').querySelector('[data-preview-feedback]').textContent='Essai uniquement. Aucune réponse enregistrée.';};
   }
   function previewQuestions(d,ps){
@@ -2401,7 +2497,7 @@ function before71(s){
       if(formClosed(state.data.config)||(state.role!=='admin'&&!formAccepting(state.data.config))){notice('Le formulaire est fermé.','error');return;}
       var formPerson=state.role==='admin'&&state.editFormPerson||selfPersonId();var old=(state.data.forms||[]).find(f=>currentForm(f,state.data,formPerson))||{};var choices=Array.prototype.map.call(vf.querySelectorAll('[data-choice-date]'),function(x,i){const v=vf.elements['vehicle'+i];if(v)return v.checked?{date:x.dataset.choiceDate,first:v.value,second:'',work:false,confirmWork:false,brunchAvailable:false}:null;var work=vf.elements['work'+i].checked;return {date:x.dataset.choiceDate,first:field(vf,'first'+i),second:work?'':field(vf,'second'+i),work:work,confirmWork:work,brunchAvailable:vf.elements['brunchAvailable'+i].checked};}).filter(Boolean);
       try{checkChoices(state.data,state.data.people.find(p=>p.id===formPerson),choices);}catch(error){notice(error.message,'error');return;}
-      var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('button'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
+      var data=Object.assign({},old,{personId:formPerson,choices:choices,partners:checkedIds('[name="partner"]'),partnerNote:'',concerts:checkedIds('[name="favoriteConcert"]'),note:field(vf,'note')});submitTask(vf.querySelector('[type=submit]'),function(){return onlineAction(state.role==='admin'?'adminFormSubmit':'formSubmit',data).then(function(result){if(state.role==='benevole'){
         const saved=result?.row;
         if(saved && currentForm(saved,state.data,formPerson)){
           state.data.forms=(state.data.forms||[]).filter(f=>!currentForm(f,state.data,formPerson)).concat(saved);
@@ -2663,11 +2759,28 @@ function before71(s){
   function demoDate(ms){
     return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms)).replace(' ','T');
   }
+  function collectionScenarios71(d){
+    const year=Number(d.config.year)||2027;
+    let base=new Date((d.shifts.find(s=>s.day==='jeudi')?.date||year+'-07-01')+'T12:00Z');
+    base.setUTCDate(base.getUTCDate()+(4-base.getUTCDay()+7)%7);
+    const date=n=>new Date(base.getTime()+n*86400000).toISOString().slice(0,10);
+    const days=['mardi','mercredi','jeudi','vendredi','samedi','dimanche','lundi'];
+    d.shifts=days.flatMap((day,i)=>{
+      const existing=d.shifts.filter(s=>s.date===date(i-2)&&!s.brunch&&s.active!==false&&!s.deleted);
+      const car=i===0||i===6;
+      if(car?existing.length===1:existing.length>=3)return existing;
+      return (car?[['09:00','13:00']]:[['14:00','19:00'],['19:00','00:30'],['00:30','04:30']]).map(([start,end],n)=>({id:'demo71-'+i+'-'+n,day,date:date(i-2),start,end,name:'Créneau '+(n+1),active:true}));
+    });
+    d.config.formSlots=d.shifts;
+    d.concerts=days.slice(1,6).flatMap((day,i)=>[['16:00','17:00'],['20:30','21:30'],['00:45','01:45']].map(([start,end],n)=>({id:'music71-'+i+'-'+n,artist:['Les Dunes','Éclipse','Minuit Bleu'][n]+' · '+day,date:date(i-1),day,start,end,active:true})));
+    d.people.forEach((p,i)=>{p.wednesday=i%4!==3;p.mandatoryGroupId=i<3?'Trio_A':i===3||i===4?'Duo_B':i===7||i===8?'Duo_C':'';});
+  }
   function startDemoCollection(){
     const festival=state.data;
     const start=demoTime(festival.config.year+'-06-01T12:00');
     const first=period(festival.shifts[0])[0];
     const collection=fictionalEdition(demoBackup.state.data);
+    collectionScenarios71(collection);
     collection.config.closeAt=new Date(first>start?first:start+14*86400000).toISOString();
     Object.assign(collection.config,{phase:'Collecte des disponibilités',validated:false,formsChecked:false,formReceived:false,formOpen:true});
     collection.vehicles=festival.vehicles.map(v=>({...v}));

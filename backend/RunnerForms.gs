@@ -39,3 +39,23 @@ function clearWednesday71_(s,id){
     return choices.length===f.choices.length?f:touch_(s,{...f,choices});
   });
 }
+
+function runnerGroup71_(s,id){
+  const me=s.people.find(p=>p.id===id);
+  if(!me?.mandatoryGroupId)return null;
+  const others=s.people.filter(p=>p.id!==id&&p.mandatoryGroupId===me.mandatoryGroupId&&runnerPartnerEligible_(p));
+  if(!others.length)return null;
+  const replies=others.map(p=>({p,f:s.forms.find(f=>runnerFormEdition_(f,s,p.id)&&(f.submittedAt||f.status==='Reçu'))}));
+  const result={};
+  for(const sh of s.shifts.filter(sh=>BG.active(sh)&&!sh.brunch)){
+    let conflict=false,pending=false;
+    for(const {p,f} of replies){
+      if(sh.day==='mercredi'&&!p.wednesday){conflict=true;continue;}
+      if(!f){pending=true;continue;}
+      const c=(f.choices||[]).find(c=>c.date===sh.date);
+      if(!c||![c.first,c.second].includes(sh.id))conflict=true;
+    }
+    result[sh.id]=conflict?'conflict':pending?'pending':'ok';
+  }
+  return result;
+}
