@@ -360,3 +360,17 @@ body:has(#runnerReception[open]){overflow:hidden}
 #formDirty{color:#8f3610;font-weight:650}
 
 body .brand-mark,body .boot-card .brand-mark,body.runner-header .volunteer-logo{background:transparent url("./icon-192.png?v=beauregard67") no-repeat center/contain}
+
+/* Formulaire et validation jour par jour. */
+#volunteerForm .choice-help {margin:0;line-height:1.45}
+#volunteerForm [data-choice-date] {min-width:0}
+#volunteerForm [data-choice-date] .check {display:flex;align-items:flex-start;gap:.65rem;line-height:1.35;cursor:pointer}
+#volunteerForm [data-choice-date] .check input {flex:none;margin-top:.08rem}
+#volunteerForm [data-choice-date] .brunch-option {background:var(--fb-cyan,#d8fcf8);color:#000014}
+#volunteerForm [data-choice-date] select:disabled {opacity:.55}
+.runner-plan [data-review-progress] {scroll-margin-top:12rem}
+.runner-plan [data-review-progress] progress {display:block;width:100%;margin:.5rem 0;height:.65rem}
+.runner-plan .review-recap {margin:1rem 0}
+.runner-plan .review-recap summary,.brunch-list summary {cursor:pointer;font-weight:700;line-height:1.4;padding:.75rem 0}
+.runner-plan .review-done {border-top:1px solid #adb7c7}
+.runner-plan .review-todo .button,.runner-plan .review-done .button,.runner-plan [data-do=send] {width:100%;margin:.35rem 0}

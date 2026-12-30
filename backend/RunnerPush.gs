@@ -81,7 +81,7 @@ function runnerPush55_(s,u,input){
   const endpoint=data.subscription?.endpoint||data.endpoint||'';
   const match=mine.find(x=>x.d.year===year&&x.d.sub.endpoint===endpoint);
   function response(d){
-    return {enabled:!!d,publicKey:key.publicKey,prefs:push55Preferences_(user,d?.prefs),lastSent:d?.lastSent||0,
+    return {enabled:!!d,binding:d?.scoped?d.registered:'',publicKey:key.publicKey,prefs:push55Preferences_(user,d?.prefs),lastSent:d?.lastSent||0,
       manager:user.manager,admin:user.role==='admin',status:d?.status||'',year};
   }
   if(action==='status'){
@@ -98,8 +98,9 @@ function runnerPush55_(s,u,input){
     if(!names.includes(name)&&!mine.length&&names.length>=90)throw Error('Trop d’appareils enregistrés. Contacte l’organisation.');
     const prefs=push55Preferences_(user,data.prefs);
     if(!Object.values(prefs).some(Boolean))throw Error('Sélectionne au moins une alerte.');
-    const device={session,user:user.id,year,prefs,sub:{endpoint,keys:{auth:keys.auth,p256dh:keys.p256dh}},
-      registered:Utilities.getUuid(),seen:match?.d.seen||{},lastSent:match?.d.lastSent||0,lastTest:match?.d.lastTest||0};
+    const prior=all.find(x=>x.name===name&&x.d.year===year&&x.d.user===user.id)?.d;
+    const device={scoped:data.deviceAlerts===true,session,user:user.id,year,prefs,sub:{endpoint,keys:{auth:keys.auth,p256dh:keys.p256dh}},
+      registered:Utilities.getUuid(),seen:prior?.seen||{},lastSent:prior?.lastSent||0,lastTest:prior?.lastTest||0};
     p.setProperty(name,JSON.stringify(device));
     mine.filter(x=>x.name!==name).forEach(x=>p.deleteProperty(x.name));
     return response(device);
@@ -145,13 +146,15 @@ function push55Events_(s,user,prefs,now,blocked){
     if(!BG.active(m)||m.resolvedAt||m.publicationId||!['Important','Urgent'].includes(m.priority)||
       m.from&&!(Date.parse(m.from)<=now)||m.to&&!(Date.parse(m.to)>now)||
       (s.reads||[]).some(row=>row.personId===id&&row.messageId===m.id))continue;
-    if(!targeting_(s,m,user))continue;
-    // Un responsable qui peut administrer tous les messages ne reçoit que ceux qui lui sont destinés.
     const t=m.targets||{};
+    const general=(t.all===true||(t.volunteers===true&&t.referents===true))&&
+      m.audience!=='referents'&&!String(m.id||'').startsWith('vehicle-alert-')&&!m.incidentId;
+    if(user.detached?!general:!targeting_(s,m,user))continue;
+    // Un responsable qui peut administrer tous les messages ne reçoit que ceux qui lui sont destinés.
     if(user.manager&&!t.all&&!t.referents&&m.audience!=='referents'&&!(t.people||[]).includes(id)&&
        !targeting_(s,{...m,targets:{...t,volunteers:false}},{id,role:'benevole'}))continue;
     const ttl=m.to?Math.min(1800,Math.floor((Date.parse(m.to)-now)/1000)):1800;
-    if(ttl>0)add('messages',m.id,ttl,m.priority==='Urgent');
+    if(ttl>0)add('messages',m.id,ttl,m.priority==='Urgent',{general});
   }
   if(prefs.shifts&&pub?.mode==='final'){
     const snap=runnerLegacySnapshot_(s,pub);
@@ -187,7 +190,7 @@ function push55Send_(batch,key,now){
         if(!jwt){jwt=codec.sign(key,aud,Math.floor(now/1000));cache.put(ck,jwt,14400)}
         tokens.set(aud,jwt);
       }
-      const payload=codec.seal(sub.keys,{id:ev.id,kind:ev.kind,urgent:!!ev.urgent,changed:!!ev.changed,reminder:!!ev.reminder,hour:ev.hour});
+      const payload=codec.seal(sub.keys,{id:ev.id,kind:ev.kind,general:ev.general===true,binding:device.scoped?device.registered:undefined,urgent:!!ev.urgent,changed:!!ev.changed,reminder:!!ev.reminder,hour:ev.hour});
       requests.push({url:sub.endpoint,method:'post',contentType:'application/octet-stream',
         headers:{Authorization:jwt,'Content-Encoding':'aes128gcm',TTL:String(ev.ttl),Urgency:ev.urgent?'high':'normal',Topic:push55Id_(ev.id)},
         payload,followRedirects:false,muteHttpExceptions:true,validateHttpsCertificates:true,escaping:false});
@@ -214,9 +217,20 @@ function runnerPushPulse55_(){
     key=JSON.parse(all.BG55_VAPID);s=load_();
     for(const name of names){
       const d=push55Device_(name,all[name]);
-      const user=d&&push55User_(s,s.sessions.find(x=>x.idSession===d.session));
-      if(!user||d.user!==user.id||d.year!==String(s.config.year)){p.deleteProperty(name);continue}
-      const prefs=push55Preferences_(user,d.prefs);
+      if(!d||d.year!==String(s.config.year)){p.deleteProperty(name);continue}
+      let user=d.session&&push55User_(s,s.sessions.find(x=>x.idSession===d.session));
+      if(!user||d.user!==user.id){
+        // Sans session, seule une annonce à toute l’équipe est admissible.
+        const person=s.people.find(x=>x.id===d.user);
+        if(!d.scoped||!d.prefs?.messages||d.user!=='ADMIN'&&(!person||!runnerAccessAllowed_(s,person))){
+          p.deleteProperty(name);continue;
+        }
+        if(d.session){
+          d.session='';d.prefs={messages:true};p.setProperty(name,JSON.stringify(d));
+        }
+        user={id:d.user,detached:true};
+      }
+      const prefs=user.detached?{messages:true}:push55Preferences_(user,d.prefs);
       active.push({name,device:d,user,prefs});
     }
     if(!active.length)return;

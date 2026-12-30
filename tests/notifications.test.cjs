@@ -144,3 +144,47 @@ test('Les réglages et les messages de test restent propres au téléphone authe
  properties.RUNNER_ENV='test';assert.throws(()=>manage('enable'));
 });
 
+
+test('Après déconnexion, uniquement les annonces générales autorisées, une fois par appareil',()=>{
+ const {c,state,manage,sent,user,properties}=setup();
+ c.installerAlertesRunner();
+ const conf=manage('enable',{deviceAlerts:true});
+ assert.ok(conf.binding);assert.equal(manage('status').binding,conf.binding);
+ state.messages=['all','both','volunteers','referents','mine','resolved','private','draft','vehicle-alert-1'].map(id=>({
+   id,priority:id==='both'?'Urgent':id==='draft'?'Info':'Important',
+   targets:id==='mine'?{people:['aa']}:id==='both'?{volunteers:true,referents:true}:['volunteers','referents'].includes(id)?{[id]:true}:{all:true},
+   audience:id==='private'?'referents':'',resolvedAt:id==='resolved'?'ok':''}));
+ state.sessions=[];c.runnerPushPulse55_();c.runnerPushPulse55_();
+ assert.equal(sent.length,2);
+ const d=JSON.parse(properties[Object.keys(properties).find(k=>k.startsWith('BG55_PHONE_'))]);
+ assert.equal(d.session,'');assert.deepEqual(Object.keys(d.seen).sort(),['all','both'].map(id=>c.push55Id_('2027/messages/'+id)).sort());
+ state.sessions=[{...user,idSession:'new'}];Object.assign(user,state.sessions[0]);
+ assert.notEqual(manage('enable',{deviceAlerts:true}).binding,conf.binding);
+ assert.equal(manage('status').enabled,true);
+ manage('disable');state.sessions=[];state.messages.push({id:'more',priority:'Important',targets:{all:true}});
+ c.runnerPushPulse55_();assert.equal(sent.length,2);
+});
+test('Aucune annonce après retrait de l’accès, refus des messages ou changement d’édition',()=>{
+ for(const mode of ['retiré','refus','édition','expiration']){
+  const {c,manage,state,sent,user}=setup();c.installerAlertesRunner();
+  manage('enable',{deviceAlerts:true,prefs:{planning:true,messages:mode!=='refus'}});
+  state.messages.push({id:'tous',priority:'Urgent',targets:{all:true}});
+  user.expires='2026-01-01';
+  if(mode==='retiré')state.people[0].active=false;
+  if(mode==='édition')state.config.year++;
+  c.runnerPushPulse55_();assert.equal(sent.length,mode==='expiration'?1:0,mode);
+ }
+});
+test('Le téléphone bloque un envoi personnel retardé, expiré ou destiné à une autre connexion',async()=>{
+ const events={},shown=[];let record={general:true,binding:'one',expires:0};
+ const self={registration:{scope:'https://demo.invalid/',showNotification:(title,opt)=>shown.push([title,opt])},addEventListener:(type,fn)=>events[type]=fn};
+ const caches={open:async()=>({match:async()=>({json:async()=>record})})};
+ vm.runInNewContext(read('sw.js'),{self,URL,caches});
+ const notify=async(kind,general,binding='one')=>{let done;events.push({data:{json:()=>({kind,general,binding})},waitUntil:p=>done=p});await done;};
+ for(const k of ['shifts','planning','vehicles','messages'])await notify(k,false);
+ await notify('shifts',true);await notify('messages',true,'old');assert.equal(shown.length,0);
+ await notify('messages',true);assert.equal(shown.length,1);assert.equal(shown[0][1].data.general,true);
+ record.general=false;await notify('messages',true);assert.equal(shown.length,1);
+ record.expires=Date.now()+3600000;await notify('shifts',false);assert.equal(shown.length,2);
+ record=null;await notify('shifts',false);assert.equal(shown.length,2);
+});
