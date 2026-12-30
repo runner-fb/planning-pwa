@@ -3,6 +3,26 @@ function vehicleDay71(s){
   const n=new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay();
   return day==='mardi'||n===2?'Réception des véhicules':day==='lundi'||n===1?'Restitution des véhicules':'';
 }
+function last73(slots){
+  const closing=new Set(),days=new Map();
+  for(const s of slots){
+    if(s.brunch||vehicleDay71(s))continue;
+    if(!days.has(s.date))days.set(s.date,[]);
+    days.get(s.date).push(s);
+  }
+  const time=s=>s.start?(s.start<'06:00'?'1':'0')+s.start:String(s.order||'');
+  for(const rows of days.values())if(rows.length>1){
+    rows.sort((a,b)=>time(a).localeCompare(time(b)));
+    closing.add(rows[rows.length-1].id);
+  }
+  return closing;
+}
+function coverage73(slots,p,choices){
+  const last=last73(slots);
+  if(p.forbidC3){
+    if(choices.some(c=>last.has(c.first)||last.has(c.second)))throw Error('Dernier créneau interdit.');
+  }else if(slots.some(s=>!before71(s)&&last.has(s.id))&&!slots.some(s=>!before71(s)&&last.has(s.id)&&choices.some(c=>c.date===s.date&&(c.first==='ANY'||c.first===s.id||c.second===s.id))))throw Error('Du jeudi au dimanche, propose au moins un dernier créneau ou une journée sans préférence.');
+}
 function before71(s){
   return String(s?.day||'').trim().toLowerCase()==='mercredi'||new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay()===3;
 }
@@ -14,11 +34,13 @@ function runnerChoices68_(s,p,choices,admin){
   const slots=s.shifts.filter(sh=>BG.active(sh)&&!sh.brunch&&(!before71(sh)||p.wednesday===true));
   const dates=[...new Set(slots.map(sh=>sh.date))].sort();
   if(!dates.length||!Array.isArray(choices)||new Set(choices.map(c=>c?.date)).size!==choices.length||choices.some(c=>!dates.includes(c?.date)))throw Error('Vérifie les journées sélectionnées.');
+  coverage73(slots,p,choices);
   return dates.map(date=>{
     const row=choices.find(ch=>ch&&ch.date===date);
     const vehicle=vehicleDay71(slots.find(sh=>sh.date===date));
     if(vehicle&&!row)return null;
     const valid=id=>slots.some(sh=>sh.id===id&&sh.date===date);
+    if(!vehicle&&row?.first==='ANY'&&!row.second&&!row.work)return {date,first:'ANY',second:'',work:false,confirmWork:false,brunchAvailable:row.brunchAvailable===true};
     if(!row||!valid(row.first))throw Error('Premier choix invalide le '+date);
     if(vehicle){
       if(row.second||row.brunchAvailable)throw Error('Disponibilité véhicule incorrecte.');
@@ -53,7 +75,7 @@ function runnerGroup71_(s,id){
       if(sh.day==='mercredi'&&!p.wednesday)continue;
       if(!f){pending=true;continue;}
       const c=(f.choices||[]).find(c=>c.date===sh.date);
-      if(c?.first&&![c.first,c.second].includes(sh.id))conflict=true;
+      if(c?.first&&c.first!=='ANY'&&![c.first,c.second].includes(sh.id))conflict=true;
     }
     result[sh.id]=conflict?'conflict':pending?'pending':'ok';
   }
