@@ -13,7 +13,7 @@
    function team(sh){
      const peers=root.RunnerDuties.related(snap,sh);
      const own=rosterHTML(sh);
-     return own+peers.map(other=>'<h4>'+e((root.RunnerDuties.special(other.id)?'Permanence':'Équipe')+' · '+other.start+'–'+other.end)+'</h4>'+rosterHTML(other)).join('');
+     return own+peers.map(other=>'<h4>'+e((root.RunnerDuties.special(other.id)?'Permanence':other.name==='Brunch'?'Brunch':'Équipe')+' · '+other.start+'–'+other.end)+'</h4>'+rosterHTML(other)).join('');
    }
    function rosterHTML(sh){
      const groups={'Conducteurs':[],'Chargeurs':[],'Référents':[],'Autres postes':[]};
@@ -27,10 +27,10 @@
          if((group!=='Autres postes'||p.role!=='referent')&&!groups[group].includes(row))groups[group].push(row);
        });
      });
-     return Object.entries(groups).filter(x=>x[1].length).map(([k,v])=>'<p><b>'+k+'</b><br>'+v.join('<br>')+'</p>').join('');
+     return Object.entries(groups).filter(x=>x[1].length).map(([k,v])=>'<p><b>'+(sh.name==='Brunch'&&k==='Autres postes'?'Équipe du brunch':k)+'</b><br>'+v.join('<br>')+'</p>').join('');
    }
-   function block(sh,open){return '<details class="card br-plan-shift" '+(open?'open':'')+'><summary>'+e((root.RunnerDuties.special(sh.id)?'Permanence référent · ':'')+ctx.day(sh.date)+' · '+sh.start+'–'+sh.end+(root.RunnerDuties.special(sh.id)?sh.start<'06:00'?' · début le lendemain matin':sh.end<sh.start?' · fin le lendemain':'':''))+(P.roster(snap,sh.id).includes(me)?'<span class="br-tag">Moi</span>':'')+'</summary>'+team(sh)+'</details>';}
-   function describe(rows){return rows.length?rows.map(s=>e(s.start+'–'+s.end)+' · '+s.segments.map(x=>e([x.start+'–'+x.end,x.role,x.vehicleLabel&&'Véhicule '+x.vehicleLabel].filter(Boolean).join(' · '))).join(', ')).join('<br>'):'Aucun créneau';}
+   function block(sh,open){return '<details class="card br-plan-shift" '+(open?'open':'')+'><summary>'+e((root.RunnerDuties.special(sh.id)?'Permanence référent · ':sh.name==='Brunch'?'Brunch · ':'')+ctx.day(sh.date)+' · '+sh.start+'–'+sh.end+(root.RunnerDuties.special(sh.id)?sh.start<'06:00'?' · début le lendemain matin':sh.end<sh.start?' · fin le lendemain':'':''))+(P.roster(snap,sh.id).includes(me)?'<span class="br-tag">Moi</span>':'')+'</summary>'+team(sh)+'</details>';}
+   function describe(rows){const key=s=>(s.start<'06:00'?'1':'0')+s.start;return rows.length?rows.slice().sort((a,b)=>key(a).localeCompare(key(b))).map(s=>e(s.start+'–'+s.end)+' · '+s.segments.map(x=>e([x.start!==s.start||x.end!==s.end?x.start+'–'+x.end:'',x.role,x.vehicleLabel&&'Véhicule '+x.vehicleLabel].filter(Boolean).join(' · '))).join(', ')).join('<br>'):'Aucun créneau';}
    const slotLabel=id=>{const sh=snap.shifts.find(x=>x.id===id);return sh?[sh.name,sh.start+'–'+sh.end].filter(Boolean).join(' · '):id;};
    const stage=pub.mode==='draft'?'provisoire':'définitif',pending=!!r&&!r.sentAt;
    const tasks=ctx.testMode?P.requests(d):d.config.runnerRequests||[];
@@ -58,7 +58,7 @@
    function openRequest(){
      const mine=snap.shifts.filter(s=>P.roster(snap,s.id).includes(me));
      ctx.dialog('Signaler un problème','<label>Créneau concerné<select name="shift"><option value="">Demande générale</option>'+
-       mine.map(s=>'<option value="'+e(s.id)+'">'+e(ctx.day(s.date)+' · '+s.start+'–'+s.end)+'</option>').join('')+
+       mine.map(s=>'<option value="'+e(s.id)+'">'+e((s.name==='Brunch'?'Brunch · ':'')+ctx.day(s.date)+' · '+s.start+'–'+s.end)+'</option>').join('')+
        '</select></label><label>Ta demande<textarea name="note" rows="3" maxlength="1000" required></textarea></label><p>Le référent recevra ta demande. Tes créneaux et tes réponses restent inchangés.</p>',
        'Envoyer ma demande',f=>act('runnerRequest',{publicationId:pub.id,shiftId:f.elements.shift.value,note:f.elements.note.value}).then(()=>ctx.notice('Ta demande a été envoyée aux référents.')));
    }
@@ -67,7 +67,7 @@
      const todo=entries.filter(([,v])=>v.state==='pending');
      const done=entries.filter(([,v])=>v.state!=='pending');
      function dayCard([date,v]){
-       const tag=attr('date',date),shifts=(v.after||[]).map(x=>snap.shifts.find(sh=>sh.id===x.shiftId)).filter(Boolean);
+       const tag=attr('date',date),shifts=(v.after||[]).map(x=>snap.shifts.find(sh=>sh.id===x.shiftId)).filter(Boolean).sort((a,b)=>ctx.period(a)[0]-ctx.period(b)[0]);
        const editable=!r.sentAt&&!v.locked;
        const details=(v.changed?'<h4>Ancienne affectation</h4>'+describe(v.before)+'<h4>Nouvelle affectation</h4>'+describe(v.after)+(v.reason?'<p>'+e(v.reason)+'</p>':''):'')+
          shifts.map(sh=>block(sh,true)).join('')+(v.note?'<p class="message-body">'+e(v.note)+'</p>':'')+

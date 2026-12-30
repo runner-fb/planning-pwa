@@ -469,6 +469,8 @@ function runnerLegacySnapshot_(s,p) {
 function runnerMemberView_(s,u,view) {
   if(!['benevole','referent','admin'].includes(u.role)) return view;
   view.config.pushKey=runnerPushKey_();
+  if(u.role==='admin')view.config.runnerBrunches=s.config.runnerBrunches||[];
+  else delete view.config.runnerBrunches;
   if(u.role==='benevole'){delete view.config.runnerDuties;delete view.config.runnerDutyDays;}
   else {view.config.runnerDuties=s.config.runnerDuties||[];view.config.runnerDutyDays=s.config.runnerDutyDays||[];}
   const pub=RunnerPlanning.latest(s);
@@ -606,6 +608,7 @@ function runnerReviewJobs_(s) {
 }
 function runnerDraft_(s) {
   const clean=RunnerPlanning.snapshot(s);
+  clean.runnerBrunches=s.config.runnerBrunches||[];
   clean.runnerDuties=s.config.runnerDuties||[];clean.runnerDutyDays=s.config.runnerDutyDays||[];
   return {assignments:clean.assignments,rotations:clean.rotations,revision:hash_(JSON.stringify(clean))};
 }

@@ -308,6 +308,7 @@
       '<button class="button secondary" data-creneaux="back">\u2039 Retour</button>' +
       '<span class="badge">' + list.length + " créneau(x)</span>" +
       '<button class="button primary" data-new-shift="1">Nouveau créneau</button>' +
+      '<button type="button" class="button secondary" data-page="brunches">Gérer les brunchs</button>' +
       "</div>" +
       (blocks || '<div class="empty"><b>Aucun créneau</b>Crée le premier créneau de l\u2019édition.</div>');
   }
@@ -333,7 +334,7 @@
       /* --- Options --- */
       '<div class="full contraintes">' +
       '<label class="check"><input type="checkbox" name="active"' + (s.active === false ? "" : " checked") + "><span>Créneau actif</span></label>" +
-      '<label class="check"><input type="checkbox" name="brunch"' + (s.brunch ? " checked" : "") + "><span>Brunch (hors planning principal)</span></label>" +
+      (s.brunch ? '<label class="check"><input type="checkbox" name="brunch" checked><span>Ancien brunch hors planning principal</span></label>' : '') +
       "</div>" +
       '<div class="full modal-actions">' +
       '<button type="button" class="button secondary" data-creneaux="back">Annuler</button>' +
