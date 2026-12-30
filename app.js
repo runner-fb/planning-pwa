@@ -1397,7 +1397,7 @@
   function chooseFormRecipients(reminder){
     if(!canLeave())return;
     var d=state.data,received=new Set(((d.responseStats||{}).receivedIds||[]).map(String)),ps=AdminUX.people(d).filter(function(p){return p.role!=='referent'&&(!reminder||!received.has(String(p.id)));});
-    adminModal(reminder?'Relancer les bénévoles':'Envoyer le formulaire','<label class="check"><input id="allFormRecipients" type="checkbox">'+(reminder?'Sélectionner tous les non-répondants':'Envoyer à tout le monde')+'</label><div class="form-recipients">'+ps.map(function(p){return '<label class="check"><input name="sendFormPerson" type="checkbox" value="'+esc(p.id)+'" '+(!p.email?'disabled':'')+'><span>'+esc(personLabel(p.id))+(!p.email?' · Email manquant':'')+'</span></label>';}).join('')+'</div><p class="muted">Les référents sont exclus de cet envoi.</p>','Confirmer l’envoi',function(close,b){var ids=checkedIds('[name="sendFormPerson"]');if(!ids.length){notice('Sélectionne au moins une personne.','error');return;}submitTask(b,function(){return onlineAction('sendForms',{people:ids,reminder:reminder}).then(function(){close();notice('Envoi traité. Consulte l’historique pour les éventuels échecs.','success');});});});
+    adminModal(reminder?'Relancer les bénévoles':'Envoyer le formulaire','<label class="check"><input id="allFormRecipients" type="checkbox">'+(reminder?'Sélectionner tous les non-répondants':'Envoyer à tout le monde')+'</label><div class="form-recipients">'+ps.map(function(p){return '<label class="check"><input name="sendFormPerson" type="checkbox" value="'+esc(p.id)+'" '+(!p.email?'disabled':'')+'><span>'+esc(personLabel(p.id))+(!p.email?' · Email manquant':'')+'</span></label>';}).join('')+'</div><p class="muted">Les référents sont exclus de cet envoi.</p>',state.testMode?'Simuler sans envoyer':'Confirmer l’envoi',function(close,b){var ids=checkedIds('[name="sendFormPerson"]');if(!ids.length){notice('Sélectionne au moins une personne.','error');return;}submitTask(b,function(){return onlineAction('sendForms',{people:ids,reminder:reminder}).then(function(){close();notice(state.testMode?'Simulation terminée. Aucun e-mail envoyé.':'Envoi traité. Consulte l’historique pour les éventuels échecs.','success');});});});
     $('#allFormRecipients').onchange=function(){var checked=this.checked;document.querySelectorAll('[name="sendFormPerson"]:not(:disabled)').forEach(function(x){x.checked=checked;});};
   }
   function renderSimulationPage(c,d){
@@ -1719,9 +1719,9 @@
       return {p:p,last:last,ok:ok,sentOk:sentOk};
     });
     var count=answered?items.filter(function(x){return x.ok;}).length:null;
-    var status=count===null?'Réponses non synchronisées':count+' / '+people.length+' réponses reçues (Sheets)';
+    var status=count===null?'Réponses non synchronisées':count+' / '+people.length+(state.testMode?' réponses fictives':' réponses reçues (Sheets)');
     return '<section class="form-tracking" id="formTracking"><h3>Envoi et réponses</h3>'+
-      '<p class="muted">Les réponses proviennent uniquement de Google Sheets. L’état d’envoi est suivi séparément.</p>'+
+      '<p class="muted">'+(state.testMode?'Les réponses et les envois sont simulés sur cet appareil.':'Les réponses proviennent uniquement de Google Sheets. L’état d’envoi est suivi séparément.')+'</p>'+
       '<p role="status"><b>'+esc(status)+'</b> · '+sent+' envoi(s) signalé(s)</p>'+
       (answered?'':'<p role="alert">Suivi individuel indisponible. Actualise les données. Les réponses inconnues ne sont pas considérées comme manquantes.</p>')+
       '<div class="toolbar"><label for="formTrackingSearch">Rechercher un bénévole</label><input id="formTrackingSearch" type="search" placeholder="Nom ou prénom" autocomplete="off" style="min-width:180px;flex:1">'+
@@ -2307,7 +2307,7 @@
       finish();return;
     }
     fillQuestions(c,d,p,old,formQuestionLabels(),false);
-    if(!navigator.onLine)c.insertAdjacentHTML('afterbegin','<p class="notice">Reconnecte-toi pour enregistrer la réponse.</p>');
+    if(!state.testMode&&!navigator.onLine)c.insertAdjacentHTML('afterbegin','<p class="notice">Reconnecte-toi pour enregistrer la réponse.</p>');
     wireManagement();finish();
     if(!admin&&!old.id&&navigator.onLine&&!state.startingForm){
       const token=String(d.config.year)+'/'+p.id;
@@ -2612,11 +2612,10 @@
     if(writeBusy||busyCount||syncFlight||state.startingForm||$('#modalRoot [role=dialog]')||document.querySelector('dialog[open]')){
       notice('Attends la fin de l’action en cours puis réessaie.','info');return false;
     }
-    const keys=['data','planDay','planningChecks','planningCheckKey','terrainShift','reviewPage','reviewFilter','formStarted','pendingReads','pendingMessageReads','pendingTerrainAcks','pending','blocked','retryablePending','received','networkIssue','syncError','fleetFromShift','expandedShift','openingReview'];
+    const keys=['data','planDay','planningChecks','planningCheckKey','terrainShift','reviewPage','reviewFilter','formStarted','editFormPerson','pendingReads','pendingMessageReads','pendingTerrainAcks','pending','blocked','retryablePending','received','networkIssue','syncError','fleetFromShift','expandedShift','openingReview'];
     if(enabled){
       const backup=Object.fromEntries(keys.map(k=>[k,state[k]]));
       const fiction=fictionalEdition(state.data);
-      if(!fiction.shifts.length){notice('Configure les créneaux du festival avant de démarrer la version test.','error');return false;}
       demoBackup={state:backup,fleetPending,localTerrain,reliefPending};clearTimeout(syncTimer);
       const pending=RunnerTerrain.pending([],'demo-person-0');
       Object.assign(state,{data:fiction,testMode:true,testClock:Date.now(),pending:0,blocked:0,retryablePending:0,received:0,networkIssue:false,syncError:'',
@@ -2624,6 +2623,7 @@
         reviewPage:'all',reviewFilter:'',openingReview:'',formStarted:'',expandedShift:'',fleetFromShift:''});
       localTerrain=[];reliefPending=[];fleetPending={};
       createDemoShifts();
+      if(state.authRole==='admin')startDemoCollection();
     }else{
       if(!demoBackup)return false;
       Object.assign(state,demoBackup.state,{testMode:false,testClock:null});
@@ -2631,30 +2631,94 @@
       demoBackup=null;
     }
     if(referenceTraining())state.page=enabled?'terrain':'home';
+    else if(state.page==='form'&&state.role==='admin')state.page='forms';
     state.simDrafts={};state.simUndo={};state.personId='';state.vehicleId='';state.editFormPerson='';
     viewMemory={};renderedView='';reliefBoard={};reliefPaused=false;reliefPosts=false;
     markClean();nav();setTitle();syncBadge();render();
     if(!enabled)syncNow();
     return true;
   }
+  // La collecte et l'exercice terrain ont chacun leur état, limité à cette session de test.
+  function demoTime(value){
+    const time=value.slice(11,16),day=new Date(value.slice(0,10)+'T12:00:00Z');
+    if(time<'06:00')day.setUTCDate(day.getUTCDate()-1);
+    return period({date:day.toISOString().slice(0,10),start:time,end:time})[0];
+  }
+  function demoDate(ms){
+    return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms)).replace(' ','T');
+  }
+  function startDemoCollection(){
+    const festival=state.data;
+    const start=demoTime(festival.config.year+'-06-01T12:00');
+    const first=period(festival.shifts[0])[0];
+    const collection=fictionalEdition(demoBackup.state.data);
+    collection.config.closeAt=new Date(first>start?first:start+14*86400000).toISOString();
+    Object.assign(collection.config,{phase:'Collecte des disponibilités',validated:false,formsChecked:false,formReceived:false,formOpen:true});
+    collection.vehicles=festival.vehicles.map(v=>({...v}));
+    demoBackup.sessions={collection,festival,start,first,exercise:state.testClock,current:'collection'};
+    state.data=collection;
+    state.testClock=start;
+    state.formStarted='';state.editFormPerson='';state.planningChecks=null;
+  }
+  function demoSessionAt(sessions,ms){
+    return ms>=sessions.first&&ms!==sessions.start?'festival':'collection';
+  }
+  function setDemoTime(ms){
+    const sessions=demoBackup?.sessions;
+    if(sessions){
+      const key=demoSessionAt(sessions,ms);
+      if(key!==sessions.current){
+        sessions[sessions.current]=state.data;
+        sessions.current=key;
+        Object.assign(state,{data:sessions[key],reviewPage:'all',reviewFilter:'',openingReview:'',formStarted:'',
+          planningChecks:null,planningCheckKey:'',expandedShift:'',editFormPerson:'',personId:'',vehicleId:'',
+          concertMode:'',shiftMode:'',simDrafts:{},simUndo:{}});
+        if(state.page==='form'&&state.role==='admin')state.page='forms';
+        reliefBoard={};reliefPaused=false;reliefPosts=false;viewMemory={};renderedView='';
+        nav();setTitle();
+      }
+    }
+    state.testClock=ms;
+    syncBadge();render();
+  }
   function wireTestControls(){
     var toggle=$('#testModeSwitch'),clock=$('#testClock');
     if(toggle)toggle.onchange=function(){
       if(!canLeave()||!changeTestMode(this.checked))this.checked=!!state.testMode;
     };
-    if(clock)clock.onclick=function(){var parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(appNow())).replace(' ','T');
-      adminModal('Horloge fictive','<p>Heure de Paris, uniquement dans cette version test.</p><label>Jour et heure<input id="demoDate" type="datetime-local" value="'+esc(parts)+'" required></label>','Appliquer',function(close){var value=$('#demoDate').value;if(!value)return;var day=value.slice(0,10),time=value.slice(11,16),h=Number(time.slice(0,2));var date=new Date(day+'T12:00:00Z');if(h<6)date.setUTCDate(date.getUTCDate()-1);state.testClock=period({date:date.toISOString().slice(0,10),start:time,end:time})[0];close();syncBadge();render();});
+    if(clock)clock.onclick=function(){
+      if(!canLeave()||busyCount||state.startingForm)return;
+      const sessions=demoBackup?.sessions;
+      const shortcuts=sessions?'<p>Chaque exercice garde ses propres données jusqu’à ce que tu quittes le test.</p>'+
+        '<div class="toolbar"><button class="button secondary" type="button" id="demoCollect">Collecte · 1er juin à 12 h</button>'+
+        '<button class="button secondary" type="button" id="demoFestival">Festival · premier créneau</button></div>':'';
+      adminModal('Horloge fictive',shortcuts+'<label>Jour et heure de Paris<input id="demoDate" type="datetime-local" value="'+esc(demoDate(appNow()))+'" required></label>'+
+        '<p id="demoPhase" role="status"></p>','Appliquer',function(close){
+          const field=$('#demoDate');if(!field.reportValidity())return;
+          const time=demoTime(field.value);close();setDemoTime(time);
+        });
+      if(sessions){
+        const field=$('#demoDate');
+        const update=()=>{
+          const ms=field.value?demoTime(field.value):NaN;
+          $('#demoPhase').textContent=!Number.isFinite(ms)?'':demoSessionAt(sessions,ms)==='festival'?
+            'Festival · planning et réponses d’exemple.':'Collecte · seules tes saisies de test sont comptées.';
+        };
+        $('#demoCollect').onclick=()=>{field.value=demoDate(sessions.start);update();};
+        $('#demoFestival').onclick=()=>{field.value=demoDate(sessions.exercise);update();};
+        field.oninput=update;update();
+      }
     };
   }
   function fictionalEdition(source){
-    const d={config:{year:source.config.year,vehiclesPlanned:3,formOpen:true,closeAt:new Date(Date.now()+86400000*90).toISOString(),name:'Édition fictive'},responseStats:{receivedIds:[],received:0},user:{id:'demo-person-0',role:'admin',name:'Camille Test'},version:1};
-    COLLECTIONS.forEach(k=>d[k]=[]);d.shifts=RunnerPlanning.snapshot(source).shifts;
+    const d={config:{year:source.config.year,vehiclesPlanned:3,formOpen:false,closeAt:'',name:'Édition fictive'},responseStats:{receivedIds:[],received:0},user:{id:'demo-person-0',role:'admin',name:'Camille Test'},version:1};
+    COLLECTIONS.forEach(k=>d[k]=[]);d.shifts=RunnerPlanning.snapshot({...source,shifts:(source.shifts||[]).filter(sh=>!sh.brunch&&!RunnerBrunch.extra(sh.id))}).shifts;
     const date=d.shifts[0]?.date;
     if(date)d.concerts=[{id:'co-2027-test',date,artist:'Groupe fictif',start:'20:00',end:'20:45',active:true}];
     d.people=Array.from({length:24},(_,i)=>({id:'demo-person-'+i,firstName:['Camille','Lou','Alex','Nora','Sam','Alix'][i%6],lastName:'Test '+(i+1),email:'test'+i+'@example.invalid',role:i===6?'referent':'benevole',active:true,status:'Actif',wednesday:true}));
-    if(referenceTraining()){
+    if(referenceTraining()||!d.shifts.length){
       const year=Number(source.config.year)||2027;
-      d.user.role=d.people[0].role='referent';
+      if(referenceTraining())d.user.role=d.people[0].role='referent';
       d.config.formOpen=false;
       d.shifts=['07-01','07-02'].flatMap((date,index)=>[
         ['14:00','18:00'],['18:00','23:00'],['23:00','03:00']
@@ -2679,6 +2743,7 @@
     days.forEach(function(day,di){var daily=slots.filter(function(s){return s.date===day&&!s.brunch;});if(!daily.length)daily=slots.filter(function(s){return s.date===day;});daily.forEach(function(sh,i){ps.filter(function(p,n){return (n+di)%daily.length===i;}).forEach(function(p,n){var role=p.driverOnly||p.noLoader?'Conducteur':n%2?'Chargeur':'Conducteur',v=vehicles.length?vehicles[n%vehicles.length]:null;d.assignments.push({id:'demo-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id});d.rotations.push({id:'demo-r-'+sh.id+'-'+p.id,personId:p.id,shiftId:sh.id,start:sh.start,end:sh.end,role:role,vehicleId:role==='Conducteur'&&vehicles[Math.floor(n/2)]?vehicles[Math.floor(n/2)].id:''});});});});
     d.config=Object.assign({},d.config,{validated:true});
     if(!referenceTraining()){
+      d.config.closeAt=new Date(period(slots[0])[0]).toISOString();
       const sample=ps.filter(p=>p.role==='benevole'&&p.id!==selfPersonId()&&!submittedForm(d,p.id)).slice(0,4);
       for(const p of sample){
         const choices=days.map(date=>({date,brunchAvailable:true,first:slots.find(sh=>sh.date===date)?.id,second:slots.filter(sh=>sh.date===date)[1]?.id}));
@@ -2738,7 +2803,20 @@
     else if(action==='formSubmit'||action==='adminFormSubmit'){
       if(formClosed(d.config)||action==='formSubmit'&&!formAccepting(d.config))throw Error('Le formulaire est fermé.');
       checkChoices(d,d.people.find(x=>x.id===p.personId),p.choices);
-      if(action==='formSubmit'&&submittedForm(d,p.personId))throw Error('Ton formulaire a déjà été transmis.');row=put('forms',Object.assign({},p,{id:p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()}));d.responseStats.receivedIds=Array.from(new Set(d.responseStats.receivedIds.concat([p.personId])));}
+      if(action==='formSubmit'&&submittedForm(d,p.personId))throw Error('Ton formulaire a déjà été transmis.');
+      const old=d.forms.find(f=>currentForm(f,d,p.personId));
+      row=put('forms',{...p,id:old?.id||p.personId,edition:d.config.year,status:'Reçu',submittedAt:new Date(appNow()).toISOString()});
+      const receivedIds=d.people.filter(x=>x.role==='benevole'&&submittedForm(d,x.id)).map(x=>x.id);
+      d.responseStats={receivedIds,received:receivedIds.length};
+      d.config.formsChecked=false;
+    }
+    else if(action==='sendForms'){
+      if(state.role!=='admin')throw Error('Accès réservé à l’administration.');
+      for(const id of new Set(p.people)){
+        if(!d.people.some(x=>x.id===id&&x.role==='benevole')||(p.reminder&&submittedForm(d,id)))continue;
+        put('deliveries',{personId:id,kind:'form',status:p.reminder?'Relance simulée':'Envoi simulé',at:new Date(appNow()).toISOString()});
+      }
+    }
     else if(action==='formStart'){row=put('forms',{id:p.personId,personId:p.personId,status:'En cours'});}
     else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:JSON.parse(JSON.stringify(d.assignments)),rotations:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
     else if(action==='useSimulation'){var sim=d.simulations.find(function(x){return x.id===p.id;});if(!sim)throw Error('Simulation absente.');d.assignments=simulationDraft(sim).map(function(x){return Object.assign({},x);});d.rotations=(sim.rotations||[]).slice();d.config.validated=false;}
@@ -2781,7 +2859,7 @@
       }
     }}
     else throw Error('Cette opération reste désactivée en version test. Aucun envoi réel effectué.');
-    markClean();notice('Mode test · exercice enregistré sur cet écran.','info');return {row:row};
+    if(action!=='formStart'){markClean();notice('Mode test · exercice enregistré sur cet écran.','info');}return {row:row};
   });}
   function renderVehicleNeeds(c,d){
     var count=Math.max(0,Math.floor(Number(d.config.vehiclesPlanned)||0)),real=(d.vehicles||[]).filter(function(v){return !v.deleted;});
@@ -2805,8 +2883,9 @@
   }
   function renderAdminDashboard(c,d){
     var steps=AdminUX.steps(d,checksCurrent()),next=steps.find(function(s){return !s.done;}),done=steps.filter(function(s){return s.done;}).length;
-    c.innerHTML=card('Prochaine action',next?'<h3>'+esc(next.label)+'</h3><p>'+esc(next.detail)+'</p><button class="button primary" data-page="'+next.page+'">Continuer la préparation →</button>':'<p>Le planning validé correspond à la dernière version finale publiée.</p>'+uxButton('Consulter le planning','planning'))+
-      card((d.config.name||'Beauregard')+' '+(d.config.year||''),'<p>'+done+' étapes sur '+steps.length+' terminées</p><progress max="'+steps.length+'" value="'+done+'" aria-label="Avancement"></progress><p class="muted">Tu peux revenir sur chaque rubrique. Toute modification du planning nécessite un nouveau contrôle.</p>')+
+    const collection=state.testMode&&demoBackup?.sessions?.current==='collection';
+    c.innerHTML=(collection?card('Collecte des disponibilités','<p><b>'+d.responseStats.receivedIds.length+' / '+AdminUX.people(d).filter(p=>p.role==='benevole').length+' réponses fictives</b></p><p>Passe en vue Bénévole pour remplir un formulaire. Reviens en vue Admin pour suivre les réponses.</p>'+uxButton('Voir les formulaires','forms')):card('Prochaine action',next?'<h3>'+esc(next.label)+'</h3><p>'+esc(next.detail)+'</p><button class="button primary" data-page="'+next.page+'">Continuer la préparation →</button>':'<p>Le planning validé correspond à la dernière version finale publiée.</p>'+uxButton('Consulter le planning','planning')))+
+      card((d.config.name||'Beauregard')+' '+(d.config.year||''),'<p>'+done+(done===1?' étape terminée sur ':' étapes terminées sur ')+steps.length+'</p><progress max="'+steps.length+'" value="'+done+'" aria-label="Avancement"></progress><p class="muted">Tu peux revenir sur chaque rubrique. Toute modification du planning nécessite un nouveau contrôle.</p>')+
       card('Parcours de l’administrateur',steps.map(function(s,i){return '<button class="workflow-row" data-page="'+s.page+'"><span class="step-number">'+(s.done?'✓':i+1)+'</span><span><b>'+esc(s.label)+'</b><small>'+esc(s.detail)+'</small></span><span class="badge '+(s.done?'good':'')+'">'+(s.done?'Terminé':'À faire')+'</span></button>';}).join(''));
     wireNav();
   }
