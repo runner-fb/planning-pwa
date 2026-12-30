@@ -1767,12 +1767,12 @@
     if (!f) issues.push('Réponse au formulaire absente');
     var ch=f&&(f.choices||[]).find(function(x){return String(x.date||'').slice(0,10)===String(sh.date||'').slice(0,10);});
     var first=ch?String(ch.first||ch.choix_1||'').trim():'', second=ch?String(ch.second||ch.choix_2||'').trim():'';
-    info.push('C1 : '+(first||'—')+' · C2 : '+(second||'—'));
+    info.push(first==='ANY'?'Sans préférence':'C1 : '+(first||'—')+' · C2 : '+(second||'—'));
     if(f&&!ch) issues.push('Aucun choix pour cette journée');
     if(ch?.brunchAvailable===true)info.push('Disponible pour le brunch en plus de son créneau');
     if(sh.brunch&&ch&&ch.brunchAvailable!==true)issues.push('Disponibilité pour le brunch non indiquée');
     if(ch&&!sh.brunch){
-      if(sh.id!==first&&sh.id!==second) issues.push('Shift '+sh.id+' hors des choix C1/C2');
+      if(first!=='ANY'&&sh.id!==first&&sh.id!==second) issues.push('Shift '+sh.id+' hors des choix C1/C2');
       var work=ch.work===true||ch.work==='oui'||ch.contrainte_pro==='oui';
       var confirmed=ch.confirmWork===true||ch.confirmWork==='oui'||ch.confirmation_pro==='oui';
       if(work){
@@ -1801,14 +1801,68 @@
       }else concerts.push(label+' (compatible)');
     });
     if(concerts.length)info.push('Concerts : '+concerts.join(', '));
-    if(!issues.length) color=sh.brunch||sh.id===first?'green':sh.id===second?'orange':'red';
+    if(!issues.length) color=sh.brunch||first==='ANY'||sh.id===first?'green':sh.id===second?'orange':'red';
     var palette={green:{bg:'#d8f5df',border:'#27834a',fg:'#124f2c'},orange:{bg:'#ffe5bf',border:'#c67812',fg:'#754300'},red:{bg:'#ffe0df',border:'#bf3939',fg:'#781b1b'}};
     return {color:color,style:palette[color],lines:info,reasons:issues};
+  }
+  function closureNotes73(d,assignments){
+    const slots=activeRows(d,'shifts').filter(s=>!s.brunch&&!vehicleDay71(s)),last=last73(slots),notes=[];
+    if(!last.size)return '';
+    const first=new Set([...new Set(slots.map(s=>s.date))].map(date=>slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0])[0].id));
+    for(const p of activeRows(d,'people').filter(p=>p.role!=='referent'&&!['Désisté','Inactif','Absent'].includes(p.status))){
+      const mine=new Set(assignments.filter(a=>a.personId===p.id&&!a.deleted).map(a=>a.shiftId));
+      const late=slots.filter(s=>mine.has(s.id)&&last.has(s.id));
+      if(!late.some(s=>!before71(s))&&!p.forbidC3)notes.push(personLabel(p.id)+' · Fermeture manquante du jeudi au dimanche');
+      if(late.length&&p.forbidC3)notes.push(personLabel(p.id)+' · Fermeture interdite');
+      for(const s of late)if(slots.some(x=>mine.has(x.id)&&first.has(x.id)&&Date.parse(x.date)-Date.parse(s.date)===86400000))notes.push(personLabel(p.id)+' · Fermeture le '+friendlyDay(s.date)+' puis ouverture le lendemain');
+    }
+    return notes.length?'<details class="notice"><summary>Fermetures à vérifier ('+notes.length+')</summary><ul>'+notes.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul></details>':'';
+  }
+  function demoPlacement73(d){
+    const shifts=activeRows(d,'shifts').filter(s=>!s.brunch),last=last73(shifts),groups=new Map(),assignments=[];
+    const free=new Map(shifts.map(s=>[s.id,Number(s.target)||0]));
+    const concerts=new Map(activeRows(d,'concerts').map(c=>[c.id,period(c)])),times=new Map(shifts.map(s=>[s.id,period(s)]));
+    for(const p of activeRows(d,'people')){
+      if(p.role==='referent'||['Désisté','Inactif','Absent'].includes(p.status))continue;
+      const key=p.mandatoryGroupId?'g'+p.mandatoryGroupId:'p'+p.id;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push({p,f:submittedForm(d,p.id)});
+    }
+    function rank(x,s){
+      const c=x.f?.choices?.find(c=>c.date===s.date);
+      if(!c||last.has(s.id)&&x.p.forbidC3||before71(s)&&!x.p.wednesday)return 0;
+      const [a,b]=times.get(s.id);
+      if(x.f.concerts?.some(id=>{const z=concerts.get(id);return z&&a<z[1]&&z[0]<b;}))return 0;
+      return c.first==='ANY'?3:c.first===s.id?1:c.second===s.id?2:c.work?0:4;
+    }
+    const units=[...groups.values()],reserved=new Map();
+    const fits=(g,s)=>free.get(s.id)>=g.length&&g.every(x=>rank(x,s));
+    const cost=(g,s)=>g.reduce((n,x)=>n+[0,0,10,15,100][rank(x,s)],0)-free.get(s.id)/100;
+    const closings=g=>shifts.filter(s=>!before71(s)&&last.has(s.id)&&fits(g,s));
+    units.sort((a,b)=>closings(a).length-closings(b).length||b.length-a.length);
+    for(const g of units){
+      const s=closings(g).sort((a,b)=>cost(g,a)-cost(g,b))[0];
+      if(s){reserved.set(g,s);free.set(s.id,free.get(s.id)-g.length);}
+    }
+    for(const date of [...new Set(shifts.map(s=>s.date))].sort()){
+      const slots=shifts.filter(s=>s.date===date).sort((a,b)=>times.get(a.id)[0]-times.get(b.id)[0]);
+      const options=g=>slots.filter(s=>fits(g,s));
+      const flexible=g=>g.every(x=>x.f?.choices?.some(c=>c.date===date&&c.first==='ANY'));
+      for(const g of units.sort((a,b)=>Number(flexible(a))-Number(flexible(b))||options(a).length-options(b).length||b.length-a.length)){
+        const price=s=>cost(g,s)+(s===slots[0]&&g.some(x=>last.has(x.prior?.id)&&Date.parse(date)-Date.parse(x.prior.date)===86400000)?1000:0);
+        const fixed=reserved.get(g);
+        const s=fixed?.date===date?fixed:options(g).sort((a,b)=>price(a)-price(b))[0];
+        if(!s)continue;
+        if(s!==fixed)free.set(s.id,free.get(s.id)-g.length);
+        for(const x of g){assignments.push({personId:x.p.id,shiftId:s.id,rank:rank(x,s)});x.prior=s;}
+      }
+    }
+    return assignments;
   }
   function renderSimulations(d) {
     var sims=activeRows(d,'simulations').slice().sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));}).slice(0,1);
     var html='<p class="muted">Vue par journée : sur mobile, utilise les flèches gauche/droite sous chaque fiche ; sur ordinateur, glisse la fiche ou utilise « Déplacer ici ». Aucun changement du planning officiel.</p>'+
-      '<button type="button" class="button primary" id="runSimulation">Lancer une simulation</button><p class="muted">Vert : premier choix · Orange : second choix · Rouge : contrainte ou choix non respecté. Les motifs sont précisés sur chaque fiche.</p>';
+      '<button type="button" class="button primary" id="runSimulation">Lancer une simulation</button><p class="muted">Vert : premier choix ou sans préférence · Orange : second choix · Rouge : contrainte ou choix non respecté. Les motifs sont précisés sur chaque fiche.</p>';
     if(!sims.length)return card('Simulations',html+'<p>Aucune simulation enregistrée.</p>');
     html+=sims.map(function(sim,idx){
       var assignments=simulationDraft(sim), shifts=activeRows(d,'shifts');
@@ -1849,7 +1903,7 @@
           '<div class="simulation-columns" style="display:flex;gap:10px;overflow-x:auto;padding:12px 0;align-items:stretch">'+columns+'</div></details>';
       }).join('');
       return '<details class="sim-result" '+(idx===0?'open':'')+'><summary>'+esc(sim.name||'Simulation')+' — '+assignments.length+' affectation(s)'+(sim.stale?' (périmée)':'')+'</summary>'+
-        '<p class="notice">Brouillon conservé sur cet appareil uniquement. Applique-le au planning de travail pour le transmettre au serveur.</p><p class="muted" id="simSelection-'+esc(sim.id)+'">Sélectionne une personne pour la déplacer.</p>'+
+        closureNotes73(d,assignments)+'<p class="notice">Brouillon conservé sur cet appareil uniquement. Applique-le au planning de travail pour le transmettre au serveur.</p><p class="muted" id="simSelection-'+esc(sim.id)+'">Sélectionne une personne pour la déplacer.</p>'+
         '<button type="button" class="button secondary" data-sim-reset="'+esc(sim.id)+'">Annuler les déplacements locaux</button>'+dayNav+days+'</details>';
     }).join('');
     return card('Simulation',html);
@@ -2204,7 +2258,7 @@
   function renderSubmittedForm(c,d,p,reply){
     const labels=formQuestionLabels();
     const slots=new Map([...(d.shifts||[]),...(d.config.formSlots||[])].map(s=>[s.id,s]));
-    const shiftLabel=id=>{const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
+    const shiftLabel=id=>{if(id==='ANY')return 'Pas de préférence de créneau';const sh=slots.get(id);return sh?[sh.start,sh.end].filter(Boolean).join(' – ')||sh.name||id:id;};
     const choices=(reply.choices||[]).filter(ch=>!before71(ch)||p.wednesday).map(ch=>vehicleDay71(ch)?'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+vehicleDay71(ch)+' · Disponible</p></section>':'<section><h3>'+esc(friendlyDay(ch.date))+'</h3><p>'+esc(labels.first)+' · '+esc(shiftLabel(ch.first)||'Non renseigné')+'</p>'+
       (ch.work?'<p>'+esc(labels.work)+'</p>':ch.second?'<p>'+esc(labels.second)+' · '+esc(shiftLabel(ch.second))+'</p>':'')+
       (ch.brunchAvailable===true?'<p><strong>Brunch</strong> · Disponible en plus du créneau.</p>':'')+'</section>').join('');
@@ -2222,6 +2276,26 @@ function vehicleDay71(s){
   const n=new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay();
   return day==='mardi'||n===2?'Réception des véhicules':day==='lundi'||n===1?'Restitution des véhicules':'';
 }
+function last73(slots){
+  const closing=new Set(),days=new Map();
+  for(const s of slots){
+    if(s.brunch||vehicleDay71(s))continue;
+    if(!days.has(s.date))days.set(s.date,[]);
+    days.get(s.date).push(s);
+  }
+  const time=s=>s.start?(s.start<'06:00'?'1':'0')+s.start:String(s.order||'');
+  for(const rows of days.values())if(rows.length>1){
+    rows.sort((a,b)=>time(a).localeCompare(time(b)));
+    closing.add(rows[rows.length-1].id);
+  }
+  return closing;
+}
+function coverage73(slots,p,choices){
+  const last=last73(slots);
+  if(p.forbidC3){
+    if(choices.some(c=>last.has(c.first)||last.has(c.second)))throw Error('Dernier créneau interdit.');
+  }else if(slots.some(s=>!before71(s)&&last.has(s.id))&&!slots.some(s=>!before71(s)&&last.has(s.id)&&choices.some(c=>c.date===s.date&&(c.first==='ANY'||c.first===s.id||c.second===s.id))))throw Error('Du jeudi au dimanche, propose au moins un dernier créneau ou une journée sans préférence.');
+}
 function before71(s){
   return String(s?.day||'').trim().toLowerCase()==='mercredi'||new Date(String(s?.date||'').slice(0,10)+'T12:00Z').getUTCDay()===3;
 }
@@ -2231,10 +2305,12 @@ function before71(s){
   function checkChoices(d,p,choices){
     const slots=fillChoices(d,p),dates=new Set(slots.map(s=>s.date));
     if(!dates.size||!Array.isArray(choices)||new Set(choices.map(c=>c?.date)).size!==choices.length||choices.some(c=>!dates.has(c?.date)))throw Error('Vérifie les journées sélectionnées.');
+    coverage73(slots,p,choices);
     for(const date of dates){
       const ch=choices.find(c=>c.date===date);
       if(vehicleDay71(slots.find(s=>s.date===date))&&!ch)continue;
       const valid=id=>slots.some(s=>s.id===id&&s.date===date);
+      if(ch?.first==='ANY'&&!vehicleDay71({date})&&!ch.second&&!ch.work)continue;
       if(!ch||!valid(ch.first))throw Error('Choisis un premier créneau pour le '+friendlyDay(date)+'.');
       if(vehicleDay71(slots.find(s=>s.date===date))){
         if(ch.second||ch.work||ch.brunchAvailable)throw Error('Disponibilité véhicule incorrecte.');
@@ -2256,7 +2332,7 @@ function before71(s){
       ['Binômes',[extras[1]]],['Remarques',[find('[data-final-note]')]]
     ].filter(x=>x[1].length);
     const help=find('.choice-help');
-    if(help)help.textContent='Choisis deux créneaux différents par jour, sauf impératif. Le brunch est facultatif.';
+    if(help)help.textContent='Choisis deux créneaux par jour sauf impératif, ou « Pas de préférence de créneau » pour compléter les effectifs selon les besoins.'+(p.forbidC3?'':' Du jeudi au dimanche, propose au moins une fermeture ou une journée sans préférence. Le mercredi ne compte pas.');
     const dialog=document.createElement('dialog');
     if(!preview){
       dialog.id='runnerSurvey';
@@ -2281,7 +2357,7 @@ function before71(s){
         const reply=submittedForm(d,q.id);
         if(!reply){pending=true;continue;}
         const ch=reply.choices?.find(c=>c.date===sh.date);
-        if(ch?.first&&![ch.first,ch.second].includes(sh.id))return 'conflict';
+        if(ch?.first&&ch.first!=='ANY'&&![ch.first,ch.second].includes(sh.id))return 'conflict';
       }
       return pending?'pending':'ok';
     }
@@ -2328,10 +2404,14 @@ function before71(s){
     }
     function advance(){
       for(const node of pages[i][1])for(const field of node.querySelectorAll('select,input'))if(!field.reportValidity())return;
+      if(pages[i][0]==='Du jeudi au dimanche'){
+        try{coverage73(slots,p,days.map((box,k)=>({date:box.dataset.choiceDate,first:f.elements['first'+k]?.value,second:f.elements['second'+k]?.value})));}
+        catch(error){find('[data-problem]').textContent=error.message;return;}
+      }
       if(i<pages.length-1)page(i+1);
     }
     find('[data-prev]').onclick=()=>page(i-1);find('[data-next]').onclick=advance;
-    f.addEventListener('change',warnings);
+    f.addEventListener('change',()=>{find('[data-problem]').textContent='';warnings();});
     f.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input')){e.preventDefault();advance();}});
     f.addEventListener('submit',e=>{if(i!==pages.length-1){e.preventDefault();e.stopImmediatePropagation();advance();}},true);
     if(!preview)dialog.showModal();page(0);
@@ -2343,9 +2423,11 @@ function before71(s){
       const choice=(old.choices||[]).find(c=>c.date===date)||{},items=slots.filter(s=>s.date===date).sort((a,b)=>period(a)[0]-period(b)[0]);
       const task=vehicleDay71(items[0]);
       if(task)return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date))+' · '+task+'</legend><label class="check"><input type="checkbox" name="vehicle'+i+'" value="'+esc(items[0].id)+'"'+(items.some(s=>s.id===choice.first)?' checked':'')+'><span>Je suis disponible · '+esc([items[0].start,items[0].end].filter(Boolean).join(' – '))+' (facultatif)</span></label></fieldset>';
-      const slotLabel=s=>[s.name,s.start+'–'+s.end].filter(Boolean).join(' · ');
+      const closing=last73(items);
+      if(p.forbidC3&&closing.size)items.pop();
+      const slotLabel=s=>[s.name,s.start+'–'+s.end,closing.has(s.id)?'Dernier créneau':''].filter(Boolean).join(' · ');
       return '<fieldset class="full" data-choice-date="'+esc(date)+'"><legend>'+esc(friendlyDay(date).replace(' 1 ',' 1er '))+'</legend>'+
-        '<label>'+esc(labels.first)+'<select required name="first'+i+'"><option value="">Choisir</option>'+options(items,choice.first,slotLabel)+'</select></label>'+
+        '<label>'+esc(labels.first)+'<select required name="first'+i+'"><option value="">Choisir</option>'+options(items,choice.first,slotLabel)+'<option value="ANY"'+(choice.first==='ANY'?' selected':'')+'>Pas de préférence de créneau</option></select></label>'+
         '<label>'+esc(labels.second)+'<select required name="second'+i+'"><option value="">Choisir</option>'+options(items,choice.second,slotLabel)+'</select></label>'+
         '<label class="check"><input type="checkbox" name="work'+i+'"'+(choice.work?' checked':'')+'><span>'+esc(labels.work)+'</span></label>'+
         '<label class="check brunch-option"><input type="checkbox" name="brunchAvailable'+i+'"'+(choice.brunchAvailable===true?' checked':'')+'><span>'+esc(labels.brunch)+'</span></label></fieldset>';
@@ -2377,6 +2459,13 @@ function before71(s){
       if(f.elements['vehicle'+i])return;
       const first=f.elements['first'+i],one=f.elements['work'+i],second=f.elements['second'+i];
       function refreshChoice(){
+        const flexible=first.value==='ANY',single=first.options.length===3;
+        if(flexible)one.checked=false;
+        else if(single)one.checked=true;
+        one.disabled=flexible||single;
+        one.closest('label').style.display=one.disabled?'none':'';
+        second.closest('label').style.display=one.disabled?'none':'';
+        if(flexible||single){second.value='';second.required=false;second.disabled=true;second.setCustomValidity('');return;}
         for(const option of second.options)option.disabled=!!option.value&&option.value===first.value;
         if(one.checked||second.value===first.value)second.value='';
         second.disabled=one.checked;
@@ -2770,9 +2859,10 @@ function before71(s){
       if(car?existing.length===1:existing.length>=3)return existing;
       return (car?[['09:00','13:00']]:[['14:00','19:00'],['19:00','00:30'],['00:30','04:30']]).map(([start,end],n)=>({id:'demo71-'+i+'-'+n,day,date:date(i-2),start,end,name:'Créneau '+(n+1),active:true}));
     });
+    for(const sh of d.shifts)if(!sh.target)sh.target=8;
     d.config.formSlots=d.shifts;
     d.concerts=days.slice(1,6).flatMap((day,i)=>[['16:00','17:00'],['20:30','21:30'],['00:45','01:45']].map(([start,end],n)=>({id:'music71-'+i+'-'+n,artist:['Les Dunes','Éclipse','Minuit Bleu'][n]+' · '+day,date:date(i-1),day,start,end,active:true})));
-    d.people.forEach((p,i)=>{p.wednesday=i%4!==3;p.mandatoryGroupId=i<3?'Trio_A':i===3||i===4?'Duo_B':i===7||i===8?'Duo_C':'';});
+    d.people.forEach((p,i)=>{p.wednesday=i%4!==3;p.forbidC3=i===10;p.mandatoryGroupId=i<3?'Trio_A':i===3||i===4?'Duo_B':i===7||i===8?'Duo_C':'';});
   }
   function startDemoCollection(){
     const festival=state.data;
@@ -2949,7 +3039,7 @@ function before71(s){
       }
     }
     else if(action==='formStart'){row=put('forms',{id:p.personId,personId:p.personId,status:'En cours'});}
-    else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:JSON.parse(JSON.stringify(d.assignments)),rotations:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
+    else if(action==='simulate'){row=put('simulations',{id:'demo-sim-'+Transport.requestId(),name:'Simulation fictive locale',at:new Date().toISOString(),assignments:d.config.formOpen?demoPlacement73(d):JSON.parse(JSON.stringify(d.assignments)),rotations:d.config.formOpen?[]:JSON.parse(JSON.stringify(d.rotations)),snapshot:JSON.parse(JSON.stringify({people:d.people,shifts:d.shifts,forms:d.forms,config:d.config})),stale:false});}
     else if(action==='useSimulation'){var sim=d.simulations.find(function(x){return x.id===p.id;});if(!sim)throw Error('Simulation absente.');d.assignments=simulationDraft(sim).map(function(x){return Object.assign({},x);});d.rotations=(sim.rotations||[]).slice();d.config.validated=false;}
     else if(action==='rotations'){d.rotations=d.assignments.map(function(a,i){var sh=shift(a.shiftId);return {id:'demo-r-'+i,personId:a.personId,shiftId:a.shiftId,start:sh.start,end:sh.end,role:i%2?'Chargeur':'Conducteur'};});}
     else if(action==='planningChecks'){return {checks:[{id:'demo-not-production',level:'info',message:'Version test : les contrôles métier de production ne sont pas exécutés.'}]};}

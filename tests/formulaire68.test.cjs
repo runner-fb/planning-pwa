@@ -67,3 +67,30 @@ test('Groupe indivisible : attente, choix commun et conflit sans détail nominat
  assert.equal(server.runnerGroup71_(d,'x').b,'conflict');
  assert.equal(server.runnerGroup71_(d,'x').m,'ok');
 });
+test('Fermeture de nuit, souplesse par date et exemption C3',()=>{
+ const date='2027-07-01';
+ const d={config:s.config,shifts:['14:00','19:00','00:30'].map((start,i)=>({id:String(i),date,start}))};
+ const check=(first,second,forbidC3=false)=>server.runnerChoices68_(d,{forbidC3},[{date,first,second}],false);
+ assert.throws(()=>check('0','1'),/dernier/);
+ assert.equal(check('ANY','')[0].first,'ANY');
+ assert.equal(check('0','2')[0].second,'2');
+ assert.throws(()=>check('ANY','0'));
+ assert.throws(()=>check('2','1',true));
+ assert.equal(check('0','1',true)[0].first,'0');
+ assert.equal(check('ANY','',true)[0].first,'ANY');
+});
+test('Le mercredi ne compte jamais dans le minimum, même sans préférence',()=>{
+ const wed='2027-06-30',thu='2027-07-01';
+ const d={config:s.config,shifts:[wed,thu].flatMap(date=>['14:00','19:00','00:30'].map((start,i)=>({id:date+i,date,start})))};
+ const ui=vm.createContext({activeRows:d=>d.shifts,friendlyDay:d=>d});
+ const app=require('node:fs').readFileSync(require('node:path').join(__dirname,'../app.js'),'utf8');
+ vm.runInContext(app.slice(app.indexOf('function vehicleDay71'),app.indexOf('function fillQuestions')),ui);
+ const p={wednesday:true};
+ for(const save of [r=>server.runnerChoices68_(d,p,r),r=>ui.checkChoices(d,p,r)]){
+   for(const w of [{date:wed,first:wed+2,second:wed+1},{date:wed,first:'ANY'}]){
+     assert.throws(()=>save([w,{date:thu,first:thu+0,second:thu+1}]),/jeudi au dimanche/);
+     save([w,{date:thu,first:'ANY'}]);
+     save([w,{date:thu,first:thu+0,second:thu+2}]);
+   }
+ }
+});
